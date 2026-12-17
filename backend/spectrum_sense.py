@@ -23,26 +23,117 @@ from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from signal_config import (
+    BAND_FILL_RANGE,
     CALIBRATION_FRACTION,
     CLASSES,
     COVARIANCE_SHRINKAGE,
     DISTANCE_PERCENTILE,
     FREQ_OFFSET_RANGE,
+    MATCHED_FILTER_ROLLOFF,
+    MATCHED_FILTER_SPAN_SYMBOLS,
+    MIN_CONDITION_WINDOWS,
     MIN_TOP_SCORE,
     NOT_CLASSIFIABLE,
+    PART_BAND_SHARE,
+    PHASE_WANDER_RANGE,
     PROBE_KINDS,
+    PULSE_SPAN_SYMBOLS,
     REASON_CLOSE_SCORES,
     REASON_UNFAMILIAR,
+    RECTANGULAR,
+    ROLLOFF_RANGE,
+    ROOT_RAISED_COSINE,
     SAMPLES_PER_SYMBOL,
     SAMPLES_PER_WINDOW,
+    SHAPED_SHARE,
     SNR_DB_RANGE,
     UNCERTAIN,
+    WANDER_SHARE,
 )
 
 
 def complex_gaussian(rng: np.random.Generator, size: int) -> np.ndarray:
     """Unit-power circularly symmetric complex Gaussian noise."""
     return (rng.standard_normal(size) + 1j * rng.standard_normal(size)) / np.sqrt(2)
+
+
+def root_raised_cosine(
+    rolloff: float, span_symbols: int = PULSE_SPAN_SYMBOLS, samples_per_symbol: int = SAMPLES_PER_SYMBOL
+) -> np.ndarray:
+    """Unit-energy root-raised-cosine pulse, span_symbols long (an odd number
+    of taps, centered). rolloff is the excess bandwidth, above 0 and at most 1."""
+    if not 0 < rolloff <= 1:
+        raise ValueError("The roll-off must be above 0 and at most 1.")
+    half = span_symbols * samples_per_symbol // 2
+    t = np.arange(-half, half + 1) / samples_per_symbol
+    taps = np.empty_like(t)
+    # The general formula divides by zero at t = 0 and t = +-1 / (4 rolloff).
+    center = np.isclose(t, 0.0)
+    corner = np.isclose(np.abs(t), 1 / (4 * rolloff))
+    rest = ~(center | corner)
+    taps[center] = 1 - rolloff + 4 * rolloff / np.pi
+    taps[corner] = (rolloff / np.sqrt(2)) * (
+        (1 + 2 / np.pi) * np.sin(np.pi / (4 * rolloff))
+        + (1 - 2 / np.pi) * np.cos(np.pi / (4 * rolloff))
+    )
+    u = t[rest]
+    taps[rest] = (
+        np.sin(np.pi * u * (1 - rolloff)) + 4 * rolloff * u * np.cos(np.pi * u * (1 + rolloff))
+    ) / (np.pi * u * (1 - (4 * rolloff * u) ** 2))
+    return taps / np.sqrt(np.sum(taps**2))
+
+
+def band_noise(rng: np.random.Generator, size: int, fill: float) -> np.ndarray:
+    """Unit-power complex Gaussian noise that fills only the share `fill` of
+    the band, centered on 0: what a receiver's filter, or resampling to a
+    higher rate, leaves of white noise. fill = 1 is complex_gaussian."""
+    noise = complex_gaussian(rng, size)
+    if fill >= 1:
+        return noise
+    spectrum = np.fft.fft(noise)
+    spectrum[np.abs(np.fft.fftfreq(size)) > fill / 2] = 0
+    noise = np.fft.ifft(spectrum)
+    return noise / np.sqrt(np.mean(np.abs(noise) ** 2))
+
+
+@dataclass(frozen=True)
+class Channel:
+    """What a capture's signal passes through besides white noise and a
+    carrier offset. The defaults are the textbook case: rectangular pulses,
+    noise across the whole band, and a steady carrier phase."""
+
+    pulse: str = RECTANGULAR
+    rolloff: float = 0.0  # excess bandwidth of root-raised-cosine pulses
+    band_fill: float = 1.0  # share of the band that holds noise
+    noise_center: float = 0.0  # middle of that share relative to the carrier, cycles per sample
+    phase_wander_deg: float = 0.0  # spread of the carrier phase's random walk, degrees per symbol
+
+    def condition(self, label: str) -> str:
+        """The training condition this channel puts a capture of `label` in:
+        the pulse shape (signals only) and whether noise fills the band."""
+        band = "full band" if self.band_fill >= 1 else "part-filled band"
+        return band if label == "noise" else f"{self.pulse} pulses, {band}"
+
+
+TEXTBOOK = Channel()
+
+
+def draw_channel(rng: np.random.Generator) -> Channel:
+    """A random channel for one training capture, each setting drawn from its
+    range in signal_config: the pulse shape and roll-off, whether noise fills
+    the band and where the signal lies in it, and how the carrier phase wanders."""
+    shaped = rng.random() < SHAPED_SHARE
+    rolloff = float(rng.uniform(*ROLLOFF_RANGE)) if shaped else 0.0
+    fill, center = 1.0, 0.0
+    if rng.random() < PART_BAND_SHARE:
+        fill = float(rng.uniform(*BAND_FILL_RANGE))
+        # Keep the signal's main lobe inside the noise: a rectangular pulse's
+        # reaches one symbol rate from the carrier, a shaped pulse's less.
+        reach = (1 + rolloff) / 2 if shaped else 1.0
+        room = max(fill / 2 - reach / SAMPLES_PER_SYMBOL, 0.0)
+        center = float(rng.uniform(-room, room))
+    wander = float(rng.uniform(*PHASE_WANDER_RANGE)) if rng.random() < WANDER_SHARE else 0.0
+    return Channel(ROOT_RAISED_COSINE if shaped else RECTANGULAR, rolloff, fill, center, wander)
 
 
 def generate_capture(
@@ -52,11 +143,13 @@ def generate_capture(
     *,
     snr_db_override: float | None = None,
     freq_offset_override: float | None = None,
+    channel: Channel = TEXTBOOK,
 ) -> tuple[np.ndarray, float | None, float]:
     """Make one continuous capture and return windows, SNR, and frequency offset.
 
-    The transmitter is intentionally simplified: repeated ideal symbols instead
-    of pulse-shaped symbols. Extend that model after validating the baseline.
+    With the default channel the transmitter is the textbook one: repeated
+    ideal symbols and white noise. make_dataset passes a drawn Channel for
+    each training capture instead.
     """
     n = windows * SAMPLES_PER_WINDOW
     offset = float(
@@ -71,7 +164,7 @@ def generate_capture(
     )
 
     if label == "noise":
-        samples = complex_gaussian(rng, n)
+        samples = _noise(rng, n, offset, channel)
     else:
         n_symbols = n // SAMPLES_PER_SYMBOL + 2
         i = rng.choice((-1.0, 1.0), size=n_symbols)
@@ -82,23 +175,61 @@ def generate_capture(
             symbols = (i + 1j * q) / np.sqrt(2)
         else:
             raise ValueError(f"Unknown class: {label}")
-        samples = _transmit(symbols, rng, n, offset, snr_db)
+        samples = _transmit(symbols, rng, n, offset, snr_db, channel)
 
     # Keep power from trivially revealing the label/SNR.
     samples = samples / np.sqrt(np.mean(np.abs(samples) ** 2))
     return samples.reshape(windows, SAMPLES_PER_WINDOW), snr_db, offset
 
 
+def _noise(rng: np.random.Generator, n: int, offset: float, channel: Channel) -> np.ndarray:
+    """Unit-power noise for the channel: white, or filling part of the band
+    around a point channel.noise_center from the carrier."""
+    if channel.band_fill >= 1:
+        return complex_gaussian(rng, n)
+    center = offset + channel.noise_center
+    return band_noise(rng, n, channel.band_fill) * np.exp(2j * np.pi * center * np.arange(n))
+
+
+def _shaped(symbols: np.ndarray, rolloff: float) -> np.ndarray:
+    """The symbols as unit-power root-raised-cosine pulses, one symbol every
+    SAMPLES_PER_SYMBOL samples. The symbol sequence is treated as periodic, so
+    the first and last samples are as well shaped as the middle ones."""
+    impulses = np.zeros(len(symbols) * SAMPLES_PER_SYMBOL, dtype=complex)
+    impulses[::SAMPLES_PER_SYMBOL] = symbols
+    taps = root_raised_cosine(rolloff)
+    kernel = np.zeros(len(impulses))
+    reach = min(len(taps) // 2, (len(impulses) - 1) // 2)
+    middle = len(taps) // 2
+    kernel[: reach + 1] = taps[middle : middle + reach + 1]
+    kernel[len(kernel) - reach :] = taps[middle - reach : middle]
+    signal = np.fft.ifft(np.fft.fft(impulses) * np.fft.fft(kernel))
+    return signal / np.sqrt(np.mean(np.abs(signal) ** 2))
+
+
 def _transmit(
-    symbols: np.ndarray, rng: np.random.Generator, n: int, offset: float, snr_db: float
+    symbols: np.ndarray,
+    rng: np.random.Generator,
+    n: int,
+    offset: float,
+    snr_db: float,
+    channel: Channel = TEXTBOOK,
 ) -> np.ndarray:
-    """Repeat unit-power symbols, apply random timing and carrier phase, the
-    carrier offset, and noise at snr_db; return n samples before normalization."""
+    """Shape unit-power symbols into pulses, apply random timing and carrier
+    phase, the carrier offset, any phase wander, and noise at snr_db; return n
+    samples before normalization."""
     start = int(rng.integers(0, SAMPLES_PER_SYMBOL))
-    signal = np.repeat(symbols, SAMPLES_PER_SYMBOL)[start : start + n]
+    if channel.pulse == RECTANGULAR:
+        signal = np.repeat(symbols, SAMPLES_PER_SYMBOL)[start : start + n]
+    else:
+        signal = _shaped(symbols, channel.rolloff)[start : start + n]
     phase = float(rng.uniform(0, 2 * np.pi))
     signal = signal * np.exp(1j * (phase + 2 * np.pi * offset * np.arange(n)))
-    noise = complex_gaussian(rng, n)
+    if channel.phase_wander_deg:
+        # A random walk whose steps add up to phase_wander_deg over one symbol.
+        steps = rng.standard_normal(n) * np.radians(channel.phase_wander_deg)
+        signal = signal * np.exp(1j * np.cumsum(steps) / np.sqrt(SAMPLES_PER_SYMBOL))
+    noise = _noise(rng, n, offset, channel)
     # Unit signal power. SNR sets the noise power relative to the signal.
     return signal + noise * 10 ** (-snr_db / 20)
 
@@ -110,6 +241,7 @@ def generate_probe_capture(
     *,
     snr_db: float,
     freq_offset_override: float | None = None,
+    channel: Channel = TEXTBOOK,
 ) -> np.ndarray:
     """Windows of a signal type the model never saw: 8PSK, 16-QAM, or an
     unmodulated tone, with the same impairments and power normalization as
@@ -132,7 +264,7 @@ def generate_probe_capture(
         symbols = (rng.choice(levels, n_symbols) + 1j * rng.choice(levels, n_symbols)) / np.sqrt(10)
     else:
         symbols = np.ones(n_symbols, dtype=complex)
-    samples = _transmit(symbols, rng, n, offset, float(snr_db))
+    samples = _transmit(symbols, rng, n, offset, float(snr_db), channel)
     samples = samples / np.sqrt(np.mean(np.abs(samples) ** 2))
     return samples.reshape(windows, SAMPLES_PER_WINDOW)
 
@@ -186,6 +318,50 @@ def line_strength(x: np.ndarray) -> float:
                 break
         best = max(best, float(abs(turn.sum())))
     return best / n
+
+
+_MATCHED_FILTER = root_raised_cosine(MATCHED_FILTER_ROLLOFF, MATCHED_FILTER_SPAN_SYMBOLS)
+
+
+def symbol_instant_features(window: np.ndarray) -> np.ndarray:
+    """Three features measured where a receiver would read the symbols, from a
+    unit-power window: the amplitude's spread there, and whether the phase
+    steps from one symbol to the next are 0 or 180 degrees, or multiples of 90.
+
+    The window is first moved to its own mean frequency, the angle of its
+    lag-1 correlation, so a frequency shift changes nothing; then a fixed
+    root-raised-cosine filter removes the noise outside the signal's band, and
+    the timing with the most power is taken as the symbol instants. No carrier
+    phase is needed: the amplitude ignores it, and a step between neighboring
+    symbols cancels it, which also makes the steps robust to a slowly wandering
+    carrier where a spectral line of the whole window is not. Windows too
+    short to hold two symbols clear of the filter's edges give zeros.
+    """
+    lag_one = np.mean(window[1:] * np.conj(window[:-1]))
+    centered = window * np.exp(-1j * np.angle(lag_one) * np.arange(len(window)))
+    reach = len(_MATCHED_FILTER) // 2
+    filtered = np.convolve(centered, _MATCHED_FILTER)[reach : reach + len(centered)]
+    edge = min(reach, (len(filtered) - 2 * SAMPLES_PER_SYMBOL) // 2)
+    if edge > 0:
+        filtered = filtered[edge : len(filtered) - edge]
+    count = len(filtered) // SAMPLES_PER_SYMBOL
+    if count < 2:
+        return np.zeros(3)
+    grid = filtered[: count * SAMPLES_PER_SYMBOL].reshape(count, SAMPLES_PER_SYMBOL)
+    instants = grid[:, int(np.argmax(np.mean(np.abs(grid) ** 2, axis=0)))]
+    amplitude = np.abs(instants)
+    mean = float(np.mean(amplitude))
+    if mean == 0:
+        return np.zeros(3)
+    steps = instants[1:] * np.conj(instants[:-1])
+    steps = steps / np.maximum(np.abs(steps), np.finfo(float).tiny)
+    return np.array(
+        [
+            float(np.std(amplitude)) / mean,
+            float(np.abs(np.mean(steps**2))),
+            float(np.abs(np.mean(steps**4))),
+        ]
+    )
 
 
 def extract_features(window: np.ndarray) -> np.ndarray:
@@ -242,6 +418,7 @@ def extract_features(window: np.ndarray) -> np.ndarray:
             np.abs(np.mean(symbol_difference)) / power,
             np.abs(np.mean(symbol_difference**2)) / power**2,
             np.abs(np.mean(symbol_difference**4)) / power**4,
+            *symbol_instant_features(window),
         ],
         dtype=float,
     )
@@ -250,7 +427,12 @@ def extract_features(window: np.ndarray) -> np.ndarray:
     return features
 
 
-def make_dataset(rng: np.random.Generator, captures_per_class: int, windows: int):
+def make_dataset(
+    rng: np.random.Generator, captures_per_class: int, windows: int, *, channel: Channel | None = None
+):
+    """Captures of every class with their labels, capture ids, SNRs, and a
+    manifest. Each capture passes through its own drawn channel, or through
+    `channel` when one is given (TEXTBOOK for the textbook-only training set)."""
     all_windows: list[np.ndarray] = []
     labels: list[str] = []
     groups: list[int] = []
@@ -259,11 +441,13 @@ def make_dataset(rng: np.random.Generator, captures_per_class: int, windows: int
     capture_id = 0
     for label in CLASSES:
         for _ in range(captures_per_class):
-            capture_windows, snr_db, offset = generate_capture(label, rng, windows)
+            drawn = draw_channel(rng) if channel is None else channel
+            capture_windows, snr_db, offset = generate_capture(label, rng, windows, channel=drawn)
             all_windows.extend(capture_windows)
             labels.extend([label] * windows)
             groups.extend([capture_id] * windows)
             snrs.extend([np.nan if snr_db is None else snr_db] * windows)
+            signal = label != "noise"
             manifest.append(
                 {
                     "capture_id": capture_id,
@@ -271,39 +455,79 @@ def make_dataset(rng: np.random.Generator, captures_per_class: int, windows: int
                     "snr_db": "" if snr_db is None else f"{snr_db:.2f}",
                     "frequency_offset_cycles_per_sample": f"{offset:.5f}",
                     "windows": windows,
+                    "condition": drawn.condition(label),
+                    "rolloff": f"{drawn.rolloff:.2f}" if signal and drawn.rolloff else "",
+                    "band_fill": f"{drawn.band_fill:.2f}",
+                    "phase_wander_deg_per_symbol": f"{drawn.phase_wander_deg:.2f}" if signal else "",
                 }
             )
             capture_id += 1
     return np.asarray(all_windows), np.asarray(labels), np.asarray(groups), np.asarray(snrs), manifest
 
 
+def window_conditions(manifest: Sequence[dict], groups: np.ndarray) -> np.ndarray:
+    """Each window's training condition, from make_dataset's manifest and
+    capture ids: what train_classifier fits each class by."""
+    by_capture = {item["capture_id"]: item["condition"] for item in manifest}
+    return np.asarray([by_capture[int(group)] for group in groups])
+
+
 @dataclass(frozen=True, eq=False)
 class NoveltyModel:
-    """Per-class means and inverse covariances of standardized features."""
+    """Means and inverse covariances of standardized features: one fit per
+    class, as in the app's model, or one per class and training condition
+    (the same class then appears several times in `classes`, with a different
+    entry in `conditions`)."""
 
-    classes: tuple[str, ...]
-    means: np.ndarray  # (classes, features)
-    precisions: np.ndarray  # (classes, features, features)
+    classes: tuple[str, ...]  # the class of each fit
+    means: np.ndarray  # (fits, features)
+    precisions: np.ndarray  # (fits, features, features)
+    conditions: tuple[str, ...] = ()  # each fit's training condition; empty when fitted per class
 
 
 def fit_novelty(
-    features: np.ndarray, labels: np.ndarray, shrinkage: float = COVARIANCE_SHRINKAGE
+    features: np.ndarray,
+    labels: np.ndarray,
+    shrinkage: float = COVARIANCE_SHRINKAGE,
+    *,
+    conditions: np.ndarray | None = None,
+    min_condition_windows: int = MIN_CONDITION_WINDOWS,
 ) -> NoveltyModel:
     """Fit each class's mean and covariance, shrunk slightly toward a scaled
-    identity so that it can always be inverted."""
+    identity so that it can always be inverted.
+
+    A class trained under several conditions (pulse shapes, a full or
+    part-filled band) is not one cloud of points, and one fit around all of
+    them can be loose. With `conditions` (one per row), a class is fitted once
+    per condition when every one of its conditions has at least
+    min_condition_windows rows, and once otherwise. The app's model does not
+    use this: tools/compare_training.py measures both, and with the
+    symbol-instant features one fit per class flags the probes at least as
+    often, so the simpler check stays.
+    """
     features = np.asarray(features, dtype=float)
     labels = np.asarray(labels)
-    classes = tuple(str(name) for name in np.unique(labels))
-    fits = []
-    for name in classes:
+    conditions = None if conditions is None else np.asarray(conditions)
+    names, kinds, fits = [], [], []
+    for name in (str(item) for item in np.unique(labels)):
         rows = features[labels == name]
         if len(rows) < 2:
             raise ValueError(f"The class {name} needs at least two training windows.")
-        fits.append(ShrunkCovariance(shrinkage=shrinkage).fit(rows))
+        parts = [("", rows)]
+        if conditions is not None:
+            of_class = conditions[labels == name]
+            split = [(str(kind), rows[of_class == kind]) for kind in np.unique(of_class)]
+            if len(split) > 1 and all(len(part) >= min_condition_windows for _, part in split):
+                parts = split
+        for kind, part in parts:
+            names.append(name)
+            kinds.append(kind)
+            fits.append(ShrunkCovariance(shrinkage=shrinkage).fit(part))
     return NoveltyModel(
-        classes,
+        tuple(names),
         np.array([fit.location_ for fit in fits]),
         np.array([fit.precision_ for fit in fits]),
+        tuple(kinds) if any(kinds) else (),
     )
 
 
@@ -447,12 +671,19 @@ def explain_features(model: SignalClassifier, features: np.ndarray) -> FeatureEv
 
 
 def train_classifier(
-    features: np.ndarray, labels: np.ndarray, groups: np.ndarray, *, seed: int
+    features: np.ndarray,
+    labels: np.ndarray,
+    groups: np.ndarray,
+    *,
+    seed: int,
+    conditions: np.ndarray | None = None,
 ) -> tuple[SignalClassifier, np.ndarray, np.ndarray]:
     """Fit on most training captures and set the distance threshold on the rest.
 
-    No capture (group) is split between the two parts. Returns the model and
-    the row indices used for fitting and for calibration.
+    No capture (group) is split between the two parts. `conditions` (one per
+    row; see fit_novelty) makes the distance check fit each class once per
+    training condition, an option the app's model does not use. Returns the
+    model and the row indices used for fitting and for calibration.
     """
     features = np.asarray(features, dtype=float)
     labels, groups = np.asarray(labels), np.asarray(groups)
@@ -464,7 +695,11 @@ def train_classifier(
     pipeline = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
     pipeline.fit(features[fit_rows], labels[fit_rows])
     scaler = pipeline[0]
-    novelty = fit_novelty(scaler.transform(features[fit_rows]), labels[fit_rows])
+    novelty = fit_novelty(
+        scaler.transform(features[fit_rows]),
+        labels[fit_rows],
+        conditions=None if conditions is None else np.asarray(conditions)[fit_rows],
+    )
     calibration = novelty_distance(novelty, scaler.transform(features[calibration_rows]))
     threshold = float(np.percentile(calibration, DISTANCE_PERCENTILE))
     return SignalClassifier(pipeline, novelty, threshold), fit_rows, calibration_rows
@@ -493,11 +728,18 @@ def probe_flag_rates(
     captures: int,
     windows: int,
 ) -> dict[str, float]:
-    """Share of probe windows (signal types never trained on) answered UNCERTAIN."""
+    """Share of probe windows (signal types never trained on) answered
+    UNCERTAIN. Each probe capture passes through a channel drawn like a
+    training capture's, so the probes differ from training in type alone."""
     rates = {}
     for kind in PROBE_KINDS:
         probe = np.vstack(
-            [generate_probe_capture(kind, rng, windows, snr_db=snr_db) for _ in range(captures)]
+            [
+                generate_probe_capture(
+                    kind, rng, windows, snr_db=snr_db, channel=draw_channel(rng)
+                )
+                for _ in range(captures)
+            ]
         )
         _, decisions = classify_features(model, np.vstack([extract_features(w) for w in probe]))
         rates[kind] = float(np.mean([item.label == UNCERTAIN for item in decisions]))
@@ -558,14 +800,15 @@ class DemoModel:
 
 def build_demo_model(
     seed: int = 42,
-    captures_per_class: int = 100,
+    captures_per_class: int = 200,
     windows: int = 4,
     *,
     probe_snrs_db: Sequence[float] = (5.0, 10.0),
     probe_captures: int = 25,
 ) -> DemoModel:
-    """Train and calibrate on synthetic training captures, then measure the
-    model on held-out captures and on a fixed set of probe signals.
+    """Train and calibrate on synthetic training captures, each through its
+    own random channel (draw_channel), then measure the model on held-out
+    captures and on a fixed set of probe signals.
 
     Held-out captures and probes are for reporting only; no setting is tuned on them.
     """

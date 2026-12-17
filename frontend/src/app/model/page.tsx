@@ -115,7 +115,7 @@ export default async function ModelPage() {
             </tbody>
           </table>
           <p className="mt-3 max-w-[68ch] text-sm leading-relaxed text-ink-faint">
-            A tone is flagged nearly always. 8PSK is flagged almost always from 4 dB up, mostly through the fourth-power line, which QPSK has and 8PSK lacks; 16-QAM in most windows from 4 dB and nearly all from 8 dB. Below 4 dB, noise hides the difference, and most 8PSK and 16-QAM windows at 0 to 2 dB are called QPSK. This is a simple heuristic tested only on synthetic probes, not validated unknown-signal detection.
+            Each probe capture passes through a random channel, like a training capture. A tone is flagged nearly always. 8PSK is flagged in nearly every window from 6 dB up, mostly through its phase steps at the symbol instants, which are multiples of 45 degrees where QPSK&rsquo;s are multiples of 90. 16-QAM is the weak point: most windows are flagged only from 8 dB up, and below that most are called QPSK, because noise blurs its three amplitudes into one. Training on many channels cost this; the model trained on rectangular pulses alone flagged most 16-QAM from 4 dB. This is a simple heuristic tested only on synthetic probes, not validated unknown-signal detection.
           </p>
         </section>
 
@@ -124,13 +124,16 @@ export default async function ModelPage() {
           <dl className="mt-5 grid gap-px border border-rule bg-rule sm:grid-cols-3">
             <Stat label="Classes" value={t.classes.join(", ")} />
             <Stat label="Captures per class × windows" value={`${t.captures_per_class} × ${t.windows_per_capture}`} note={`seed ${t.seed}`} />
-            <Stat label="Window" value={`${t.samples_per_window.toLocaleString("en-US")} samples`} note={`${t.samples_per_symbol} samples per symbol, rectangular pulses`} />
+            <Stat label="Window" value={`${t.samples_per_window.toLocaleString("en-US")} samples`} note={`${t.samples_per_symbol} samples per symbol`} />
+            <Stat label="Pulses" value={t.pulses.join(" or ")} note={`roll-off ${t.rolloff_range[0]} to ${t.rolloff_range[1]}, in half of the captures`} />
+            <Stat label="Noise band" value={`whole, or ${Math.round(t.band_fill_range[0] * 100)}% to 100%`} note="of the sample rate, in half of the captures" />
+            <Stat label="Carrier phase" value={`steady, or wandering up to ${t.phase_wander_range[1]}°`} note="per symbol, a random walk, in half of the captures" />
             <Stat label="SNR range" value={`${t.snr_db_range[0]} to ${t.snr_db_range[1]} dB`} />
             <Stat label="Carrier offset range" value={`±${t.freq_offset_range[1]}`} note="cycles per sample" />
             <Stat label="Power" value="fixed" note="total power is normalized, so power alone reveals nothing" />
           </dl>
           <p className="mt-4 max-w-[68ch] text-sm leading-relaxed text-ink-muted">
-            A very high synthetic score is expected from idealized symbol timing and repeated symbols. It is not evidence of performance on real recordings; see{" "}
+            The synthetic score reflects this generator and its ranges. It is not evidence of performance on real recordings; see{" "}
             <Link href="/about" className="text-accent underline underline-offset-4">the method</Link> for what it does and does not establish.
           </p>
         </section>

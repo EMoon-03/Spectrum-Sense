@@ -824,6 +824,26 @@ export interface components {
             snr_db_range: number[];
             /** Freq Offset Range */
             freq_offset_range: number[];
+            /**
+             * Pulses
+             * @description Pulse shapes of the training captures
+             */
+            pulses: string[];
+            /**
+             * Rolloff Range
+             * @description Excess bandwidth of the root-raised-cosine training pulses
+             */
+            rolloff_range: number[];
+            /**
+             * Band Fill Range
+             * @description Share of the band that noise fills in the part-band training captures
+             */
+            band_fill_range: number[];
+            /**
+             * Phase Wander Range
+             * @description Spread of the carrier phase's random walk in training, degrees per symbol
+             */
+            phase_wander_range: number[];
         };
         /**
          * UncertainLimits

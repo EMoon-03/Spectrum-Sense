@@ -1,10 +1,16 @@
 # SpectrumSense
 
 A signal classifier that says "uncertain" when it should. SpectrumSense
-simulates complex I/Q samples for noise, BPSK, and QPSK, extracts a few
+simulates complex I/Q samples for noise, BPSK, and QPSK, extracts eleven
 explainable features, trains a logistic-regression baseline, and serves it
 behind a typed API with a Next.js front end: simulate a window, analyze your
 own SDR recording, and read what the model measured about itself.
+
+The model trains on simulated signals only, and it names a real one: resampled
+to the model's timing, all 28 windows inside the QPSK packets of the bundled
+satellite recording are called QPSK, while 8PSK the model never trained on is
+still answered "uncertain". [What the real recording taught](#what-the-real-recording-taught)
+is how it got there, and what it cost.
 
 Around the app sit three tools: a **seven-class extended model** (adding
 8PSK, 16-QAM, AM, and FM) with a measured comparison of classifiers, a
@@ -15,7 +21,7 @@ training and measures the change on a held-out stretch of it.
 It is a small, CPU-only learning exercise on synthetic data, not a validated
 RF receiver or an EW system.
 
-**3 classes in the app · 7 in the extended model · 1,024-sample windows · 456 tests · one real recording (CC BY 4.0)**
+**3 classes in the app · 7 in the extended model · 1,024-sample windows · 485 tests · one real recording (CC BY 4.0)**
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/EMoon-03/spectrum_sense)
 
@@ -27,6 +33,7 @@ RF receiver or an EW system.
 - [The central design decision](#the-central-design-decision)
 - [Why this answer](#why-this-answer)
 - [A feature bug, and what fixing it cost](#a-feature-bug-and-what-fixing-it-cost)
+- [What the real recording taught](#what-the-real-recording-taught): training on simulated channels until a real signal is named
 - [What it looks like in practice](#what-it-looks-like-in-practice)
 - [Seven signal types](#seven-signal-types): the extended model and which classifier won
 - [Scan a whole recording](#scan-a-whole-recording)
@@ -87,11 +94,11 @@ difference between "the model named QPSK" and "the model declined"; a badge
 and two numbers can.
 
 **The cost.** The checks are a heuristic tested only on synthetic probes. A
-tone is flagged nearly always. 8PSK is flagged almost always from 4 dB up and
-16-QAM in most windows from 4 dB, but below that noise hides the difference,
-and most 8PSK and 16-QAM windows at 0 to 2 dB are called QPSK. The Model page
-and `backend/tests/test_uncertain.py` report those rates rather than hiding
-them.
+tone is flagged nearly always, and 8PSK in every window from 4 dB up. 16-QAM
+is the weak point: with textbook pulses it is flagged in half of the windows
+at 6 dB and nearly all from 8 dB, and below that most windows are called QPSK,
+as most 8PSK windows are at 0 dB. The Model page and
+`backend/tests/test_uncertain.py` report those rates rather than hiding them.
 
 ## Why this answer
 
@@ -100,14 +107,14 @@ open: unlike it how? Every decision now carries its evidence, computed from
 the same fitted model and never changing an answer:
 
 - **Where the distance lies.** The squared distance to the nearest class is
-  split exactly among the eight features: the offset from the class's mean is
+  split exactly among the eleven features: the offset from the class's mean is
   whitened with the symmetric square root of its inverse covariance, which
   keeps each component as close as possible to its own feature, and the
   squared components add up to the squared distance.
 - **What would fit.** A share says where the distance lies, not what caused
   it: a feature with an ordinary value can hold a large share when it
   disagrees with the others. So each feature also gets the value the class's
-  fit expects given the other seven, and the distance the window would have if
+  fit expects given the other ten, and the distance the window would have if
   only that feature took it. That is a claim anyone can check.
 - **What pushed the scores.** The classifier is linear in the standardized
   features, so each feature's contribution to the log-odds of the leading class
@@ -118,34 +125,37 @@ the same fitted model and never changing an answer:
   names the number it measured and the margin its limit was chosen with. When
   none fires, the page says "no measured cause" rather than guess.
 
-Window 2 of the bundled satellite recording, a stretch of real QPSK inside one
-packet (`GET /runs/{id}/windows/2`, trimmed):
+Window 2 of the bundled satellite recording as recorded, a stretch of real
+QPSK inside one packet (`GET /runs/{id}/windows/2`, trimmed):
 
 ```json
 {
   "label": "uncertain",
   "reason": "unlike the training data",
-  "distance": 7.42, "distance_threshold": 4.65,
+  "leading": "QPSK", "top_score": 0.96,
+  "distance": 7.51, "distance_threshold": 5.06,
   "evidence": {
     "nearest_class": "QPSK",
     "features": [
-      {"name": "fourth-power line", "value": 0.25, "expected": 0.53,
-       "distance_share": 0.44, "distance_if_expected": 4.24},
-      {"name": "lag-1 correlation", "value": 0.69, "expected": 0.55,
-       "distance_share": 0.41, "distance_if_expected": 5.44}
+      {"name": "symbol-instant amplitude spread", "value": 0.45, "expected": 0.34,
+       "distance_share": 0.56, "distance_if_expected": 5.50},
+      {"name": "amplitude peakiness", "value": 1.52, "expected": 1.64,
+       "distance_share": 0.18, "distance_if_expected": 6.53}
     ],
-    "summary": "Most of the distance to QPSK, the nearest trained class, lies in the fourth-power line (44%) and the lag-1 correlation (41%). Given the window's other features, the QPSK fit expects about 0.53 for the fourth-power line, not 0.25; changing that alone would take the distance from 7.42 to 4.24, inside the limit of 4.65."
+    "summary": "Most of the distance to QPSK, the nearest trained class, lies in the symbol-instant amplitude spread (56%). Given the window's other features, the QPSK fit expects about 0.34 for the symbol-instant amplitude spread, not 0.45; changing that alone would take the distance from 7.51 to 5.50, still beyond the limit of 5.06."
   },
   "causes": []
 }
 ```
 
-The recording's root-raised-cosine pulses spend much of each symbol between
-the four phases, so the fourth-power line, the clearest sign of QPSK, is about
-half as strong as in the model's rectangular-pulse training data. The model
-declines, and now it says why. Window 1, which straddles a packet edge, gets a
-measured cause instead: "The loudest eighth of the window is 7.3 dB above the
-quietest; in training windows they differ by at most about 2 dB."
+The recording holds 4 samples per symbol and the model reads a symbol every 8,
+so it takes two symbols for one, and the amplitude where it expects the symbol
+instants is far less steady than QPSK's. The scores lean to QPSK at 0.96; the
+model declines anyway, and says where the window differs. Resampled to 8
+samples per symbol, the same stretch is named QPSK
+([below](#what-the-real-recording-taught)). Window 1, which straddles a packet
+edge, gets a measured cause instead: "The loudest eighth of the window is 7.3
+dB above the quietest; in training windows they differ by at most about 2 dB."
 
 ## A feature bug, and what fixing it cost
 
@@ -168,7 +178,8 @@ estimate is needed, and a frequency shift changes no feature (to about
 1e-12), which `backend/tests/test_prepare.py` checks. Training takes about 0.6
 s instead of 0.2 s.
 
-Measured with the app's model (seed 42) and the same probe captures:
+Measured at the time, with the model as it was then (trained on rectangular
+pulses only, seed 42) and the same probe captures:
 
 | | Before | After |
 | --- | --- | --- |
@@ -180,13 +191,93 @@ Measured with the app's model (seed 42) and the same probe captures:
 | Accuracy on the held-out windows it answered | 99.7% | 100% |
 | BPSK at -2 dB in Explore (100 seeds) | 75 uncertain, 10 called QPSK | 95 uncertain, none called QPSK |
 
-The cost shows on real recordings. Both versions answer "uncertain" for every
-window of real over-the-air BPSK from MIGOU-MOD. On the whole Intelsat 37e
-recording, the old features named 87 of the 104 windows that lie inside a
-packet QPSK, all correctly; the new ones decline all 104, because they can now
-see the pulse-shape difference shown above. Declining is consistent with what
-the model knows. Training on pulse-shaped signals is the next experiment (see
-[Not built](#not-built)), and its result has to beat these numbers.
+The cost showed on real recordings. Both versions answered "uncertain" for
+every window of real over-the-air BPSK from MIGOU-MOD. On the whole Intelsat
+37e recording, the old features named 87 of the 104 windows that lie inside a
+packet QPSK, all correctly; the fixed ones declined all 104, because they
+could now see that the recording was unlike the training data. Declining was
+consistent with what the model knew. The next section is what it took to name
+that recording for the right reasons.
+
+## What the real recording taught
+
+The fixed features made the model honest about the bundled satellite
+recording: every window "uncertain". The obvious explanation was the pulse
+shape, since the model trained on rectangular pulses and the recording uses
+root-raised-cosine ones. Measuring the recording gave three differences, not
+one, and the pulse shape was the smallest.
+
+| What was measured in the recording | What the simulator did | What training does now |
+| --- | --- | --- |
+| Root-raised-cosine pulses | Rectangular pulses only | Half of the captures use root-raised-cosine pulses, roll-off 0.2 to 1 |
+| Resampled to 8 samples per symbol, noise fills half of the band, and the signal sits 83 Hz below its center | White noise across the whole band, the signal at its center | In half of the captures noise fills 40% to 100% of the band, with the signal anywhere inside it |
+| The fourth-power line of the QPSK windows averages 0.32. Simulated with the same pulses, band, and SNR it is 0.50; with a carrier phase that wanders 6 to 8 degrees per symbol it is 0.34 to 0.32 | A carrier with a fixed phase | In half of the captures the phase is a random walk of up to 8 degrees per symbol |
+
+The third row is the one the earlier README got wrong: it blamed the weak
+fourth-power line on the pulses. At 125 symbols per second through a satellite
+transponder, the carrier's phase drifts by tens of degrees within one window,
+and a spectral line in the fourth power of the whole window needs that phase to
+hold still. Each training capture now passes through its own random channel
+(`spectrum_sense.draw_channel`); the model still never trains on the recording.
+
+**Training on random channels is not enough.** `python tools/compare_training.py`
+trains four models on the same captures and asks each the same questions, over
+five seeds ([results/training_comparison.md](backend/results/training_comparison.md)).
+The held-out captures and the probes each pass through a random channel; the
+probes are at 10 dB.
+
+| Training | Held-out windows answered "uncertain" | 8PSK flagged | 16-QAM flagged | Real QPSK windows named QPSK |
+| --- | ---: | ---: | ---: | ---: |
+| Textbook channel only, 8 features (the model before) | 57.6% | 100% | 100% | 0 of 28 |
+| Random channels, 8 features | 3.2% | 30.0% | 9.6% | 28 of 28 |
+| **Random channels, 11 features (the app's model)** | 2.4% | 100% | 79.2% | 28 of 28 |
+| Random channels, 11 features, one fit per training condition | 2.4% | 100% | 70.0% | 27 or 28 of 28 |
+
+The second row passes the real-recording test and quietly breaks the app's
+central promise: a class that covers every channel is loose enough to take in
+8PSK and 16-QAM, and most of those windows are named QPSK. A test on the real
+recording alone would have shipped it.
+
+**Three features at the symbol instants fix that.** The features that separate
+8PSK and 16-QAM from QPSK best, the fourth-power line and the amplitude's
+spread, are the ones a wandering carrier and part-band noise blur.
+`symbol_instant_features` measures where a receiver would: it moves the window
+to its own mean frequency (the angle of its lag-1 correlation, so a frequency
+shift still changes no feature), applies a fixed root-raised-cosine filter,
+takes the timing with the most power as the symbol instants, and reads the
+amplitude's spread there and the phase steps from one symbol to the next. A
+step between neighboring symbols cancels a slowly wandering phase, and the
+filter removes the noise outside the signal's band. 8PSK steps by multiples of
+45 degrees where QPSK steps by multiples of 90, and that is where most of its
+distance now lies.
+
+**The elaborate version lost.** One Gaussian fit per class looked too coarse
+for a class that now spans four kinds of channel, so `fit_novelty` can fit each
+class once per training condition (pulse shape, full or part-filled band). The
+last row is that model. It flags 16-QAM less often, not more, so the app keeps
+one fit per class.
+
+**What it cost, and what it does not show.**
+
+- 16-QAM. The model trained on rectangular pulses alone flagged most 16-QAM
+  windows from 4 dB. This one flags 15% at 4 dB, 50% at 6 dB, and 91% at 8 dB
+  with textbook pulses, and fewer through random channels (79% at 10 dB): noise
+  blurs 16-QAM's three amplitudes into one, and a model that has seen noisier
+  QPSK accepts that. `test_16_qam_at_low_snr_is_a_known_limit` keeps it visible.
+- Below the training range a signal used to be flagged; now it is mostly
+  called noise (94% of QPSK windows at -6 dB), because part-band noise taught
+  the noise class that noise can have a shape. That is a miss, not a wrong
+  name: BPSK and QPSK are never given each other's name there.
+- Training takes about 3 seconds at startup instead of under one, for twice
+  the captures and the matched filter.
+- This is not a blind test. The pulse, band, and phase ranges were chosen
+  after measuring this recording, so it is a development set: it shows the
+  simulator can be made to cover one real link, not that the model works on
+  links it was not tuned against. All 28 windows come from one minute of one
+  recording. The whole 20-minute file and MIGOU-MOD's over-the-air BPSK
+  (`python tools/evaluate_real.py --fetch`) have not been measured with this
+  model yet; MIGOU-MOD is the first test the simulator has never been compared
+  with.
 
 ## What it looks like in practice
 
@@ -198,16 +289,16 @@ Real responses from the API, trimmed to the relevant fields.
 {
   "settings": {"signal": "QPSK", "snr_db": 3.0, "offset": 0.012, "seed": 7},
   "in_training_range": {"snr": true, "offset": false},
-  "model_version": "807457d77ef0e01a",
+  "model_version": "650e07fac97c39e9",
   "decision": {
     "label": "QPSK",
     "reason": null,
-    "distance": 3.12, "distance_threshold": 4.65,
-    "top_score": 0.99, "min_top_score": 0.6,
+    "distance": 3.75, "distance_threshold": 5.06,
+    "top_score": 1.00, "min_top_score": 0.6,
     "classes": ["noise", "BPSK", "QPSK"],
-    "scores": [0.00007, 0.005, 0.994],
-    "summary": "The model names QPSK: the window is 3.12 from the nearest trained class (limit 4.65) and the top score is 0.99 (minimum 0.60).",
-    "evidence": {"nearest_class": "QPSK", "features": ["...eight entries..."], "summary": "..."},
+    "scores": [0.00001, 0.0009, 0.9991],
+    "summary": "The model names QPSK: the window is 3.75 from the nearest trained class (limit 5.06) and the top score is 1.00 (minimum 0.60).",
+    "evidence": {"nearest_class": "QPSK", "features": ["...eleven entries..."], "summary": "..."},
     "causes": []
   }
 }
@@ -217,44 +308,52 @@ Real responses from the API, trimmed to the relevant fields.
 the model trained on, and the page flags it. The flag is a field, not a note
 a page may forget to show.
 
-**A refusal, with the limit it failed.** `GET /explore?signal=BPSK&snr=-2&seed=11`
+**A refusal, with the limit it failed.** `GET /explore?signal=BPSK&snr=-2&seed=2`
 
 ```json
 {
   "label": "uncertain",
   "reason": "unlike the training data",
   "leading": "BPSK",
-  "top_score": 0.77, "min_top_score": 0.6,
-  "distance": 6.01, "distance_threshold": 4.65,
-  "summary": "Uncertain because the window is unlike the training data: it is 6.01 from the nearest trained class, beyond the limit of 4.65. The leading candidate is BPSK with a score of 0.77.",
+  "top_score": 0.97, "min_top_score": 0.6,
+  "distance": 6.13, "distance_threshold": 5.06,
+  "summary": "Uncertain because the window is unlike the training data: it is 6.13 from the nearest trained class, beyond the limit of 5.06. The leading candidate is BPSK with a score of 0.97.",
   "evidence": {
     "nearest_class": "BPSK",
-    "summary": "Most of the distance to BPSK, the nearest trained class, lies in the squared-signal line (49%) and the lag-1 correlation (30%). Given the window's other features, the BPSK fit expects about 0.60 for the four-phase symbol steps, not 0.13; changing that alone would take the distance from 6.01 to 4.56, inside the limit of 4.65."
+    "summary": "Most of the distance to BPSK, the nearest trained class, lies in the lag-1 correlation (26%), the four-phase steps at symbol instants (23%) and the squared-signal line (15%). Given the window's other features, the BPSK fit expects about 0.19 for the fourth-power line, not 0.46; changing that alone would take the distance from 6.13 to 5.29, still beyond the limit of 5.06."
   }
 }
 ```
 
-**A real recording, prepared, and the honest result.** `POST /analyze/example {"symbol_rate": 125}`
+At -2 dB, the bottom of the training range, 91 of 100 seeds are named BPSK and
+the other 9 are declined like this one; none is called QPSK.
+
+**A real recording, prepared, and named.** `POST /analyze/example {"symbol_rate": 125}`
 
 ```json
 {
-  "run_id": "KMiCVXARIUMw2DwW",
-  "model_version": "807457d77ef0e01a",
+  "run_id": "4exfNIPOvOwpVjjR",
+  "model_version": "650e07fac97c39e9",
   "preparation": {
     "steps": ["Resampled by 2/1 from 500 samples per second to 1 thousand samples per second, which gives 8 samples per symbol at 125 symbols per second."],
     "ratio": [2, 1], "samples_per_symbol": 8.0, "filled_share": 0.5,
-    "band_note": "Only about 50% of the prepared band holds the recording's signal and noise; the higher sample rate left the rest empty. The model learned noise that fills the whole band, so expect more \"uncertain\" answers."
+    "band_note": "Only about 50% of the prepared band holds the recording's signal and noise; the higher sample rate left the rest empty. The model trained on noise that fills 40% to 100% of the band, so this is within what it learned."
   },
-  "counts": [{"label": "noise", "count": 0}, {"label": "BPSK", "count": 0},
-             {"label": "QPSK", "count": 0}, {"label": "uncertain", "count": 60}],
-  "causes_summary": "Of the 60 uncertain windows, 16 change power within the window; 44 show no measured cause."
+  "counts": [{"label": "noise", "count": 4}, {"label": "BPSK", "count": 0},
+             {"label": "QPSK", "count": 32}, {"label": "uncertain", "count": 24}],
+  "causes_summary": "Of the 24 uncertain windows, 16 change power within the window; 8 show no measured cause."
 }
 ```
 
-All 60 windows are uncertain, every one of them at least 9.5 from the nearest
-class, twice the limit. The model expects rectangular pulses in a full band; it was
-given root-raised-cosine pulses in half a band. Declining is the right answer,
-and the `band_note` says why before the user asks.
+The recording is packets of QPSK with gaps of noise between them, and the
+answers follow it. All 28 windows that lie inside the QPSK part of a packet
+are named QPSK, and the one window that lies wholly in a gap is named noise
+([results/real_data_results.md](backend/results/real_data_results.md)). Of the
+31 windows that straddle a packet edge or its BPSK syncword, 24 are declined, 4
+that are mostly packet are called QPSK, and 3 that are mostly gap are called
+noise. As recorded, at 4 samples per symbol, all 30 windows are declined: the
+preparation step is what matches the recording to the model's timing, and the
+`band_note` says what that step did to the band.
 
 **Every result carries the model fingerprint.** The model is retrained from a
 fixed seed at every process start, so an edit to the features or the training
@@ -278,7 +377,7 @@ probes it never trains on test the checks instead: an unmodulated tone, 2-FSK,
 and an OFDM-like multicarrier signal. AM and FM carry lowpass noise as their
 message, a stand-in for speech or music.
 
-Four features join the app's eight, each invariant to amplitude, carrier
+Four features join the app's eleven, each invariant to amplitude, carrier
 phase, and a frequency shift (a test checks that): the spectral line in the
 signal itself (AM's carrier), the line in the eighth power of each sample's
 phase (strong for every PSK, weak for 16-QAM), whether symbol steps are
@@ -291,19 +390,25 @@ seeds ([results/model_comparison.md](backend/results/model_comparison.md)):
 
 | Classifier | Top-class accuracy | Answered "uncertain" | Accuracy when answered | OFDM flagged at 10 dB | 2-FSK flagged at 10 dB |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Logistic regression** | 95.4% ± 0.6% | 10.0% | **98.9%** | 99.0% | 87.2% |
-| Boosted trees | 95.0% ± 0.8% | 3.4% | 95.8% | 99.0% | 87.2% |
-| Random forest | 94.5% ± 0.9% | 11.0% | 98.7% | 99.2% | 87.2% |
+| **Logistic regression** | **99.2% ± 0.5%** | 3.4% | **99.7%** | 99.8% | 100% |
+| Boosted trees | 98.8% ± 0.5% | 2.3% | 99.1% | 99.8% | 100% |
+| Random forest | 98.9% ± 0.4% | 3.8% | **99.7%** | 99.8% | 100% |
 
 The tree ensembles are not better. With features that already separate the
 classes, logistic regression matches them on top-class accuracy, and it is
-the most trustworthy when it answers: boosted trees decline less often but are
-wrong almost four times as often on the windows they name (4.2% against 1.1%). Logistic regression is the
+as trustworthy as any when it answers: boosted trees decline less often but are
+wrong three times as often on the windows they name (0.9% against 0.3%). Logistic regression is the
 default, which also keeps every score's explanation exact.
 
-Where it struggles: QPSK and 8PSK are confused below about 2 dB (81.1% top-class
-accuracy there for one seed, 98% or more from 2 dB up), because the extra phase states drown
-in the noise first. And **a bare tone is always called AM**, never "uncertain":
+The three symbol-instant features added for the real recording
+([above](#what-the-real-recording-taught)) did the most for this model. Before
+them it scored 95.4% and declined 10.0% of the held-out windows, because QPSK
+and 8PSK were confused below about 2 dB (81.1% top-class accuracy there for
+one seed); reading the phase steps after a matched filter lifts that band to
+99.4%. This model still trains on textbook channels only, so on the bundled
+recording it answers "uncertain" throughout.
+
+Where it struggles: **a bare tone is always called AM**, never "uncertain":
 an unmodulated carrier is AM with nothing on it, so it sits inside the AM
 class. A test (`test_known_limit_a_bare_tone_is_called_am`) keeps that limit
 visible.
@@ -339,12 +444,21 @@ relative, not calibrated; a recording that is busy the whole time has no quiet
 windows and its floor reads high, which the report says.
 
 **Prepare real recordings first.** On the bundled satellite excerpt as
-recorded (root-raised-cosine QPSK at 4 samples per symbol), the extended model
-names 7 of the 30 windows 8PSK, which is wrong: the unfamiliar pulse shape
-lands nearer 8PSK than QPSK. Resampled to the models' 8 samples per symbol
-(`--symbol-rate 125`), both models answer every window "uncertain", the honest
-answer for a signal they were not trained on. Teaching them that signal is the
-next section.
+recorded (root-raised-cosine QPSK at 4 samples per symbol), both models answer
+every window "uncertain". Resampled to the models' 8 samples per symbol, the
+app's model follows the packets
+(`python tools/scan_recording.py examples/intelsat37e_qpsk_excerpt.sigmf --model demo --symbol-rate 125`):
+
+```
+60 windows, 67% occupied, 28 segments
+?QQQQ.?QQQQ???QQQ???QQQ???QQQ???QQQ???QQQ?.?QQQ?.?QQQ?.?QQQ?
+QPSK 32, uncertain 24, noise 4
+```
+
+Each run of `Q` is one packet, each `.` a gap long enough to fill a window, and
+each `?` a window that holds an edge of a packet or its BPSK syncword. The
+extended model, trained on textbook channels only, still answers "uncertain"
+for all 60.
 
 ## Train on a real recording
 
@@ -365,11 +479,13 @@ training set and measures what that changes:
    same held-out synthetic captures, so a gain on real data cannot hide a loss
    on the benchmark.
 
-On the bundled excerpt the tool runs end to end, but it leaves only 7 test
-windows, too few to quote. The numbers will come from the whole 20-minute
-Intelsat recording (`tools/fetch_real_iq.py`), whose roughly 1,100 prepared
-windows give a held-out set worth reporting. Until then this section
-describes the method, not a result.
+On the bundled excerpt (with `--skip-start 256`) there is nothing left to gain:
+the synthetic-only model already names all 6 held-out QPSK windows and the one
+noise window, and adding the real windows keeps that (7 test windows are too
+few to quote as a rate).
+The tool is for recordings the simulator does not cover, and the measurement
+is what makes it safe to use: it shows a gain on real data next to any loss on
+the synthetic benchmark.
 
 ## Architecture
 
@@ -390,7 +506,7 @@ backend/
 │   ├── runs.py              in-memory run cache (nothing touches disk)
 │   ├── uploads.py           upload limit before reading; uploads stay in memory
 │   └── routers/             /model, /explore, /analyze + /runs, /example
-├── spectrum_sense.py        generator, features, training, decide(), evidence, CLI baseline
+├── spectrum_sense.py        generator and its random channels, features, training, decide(), evidence, CLI baseline
 ├── causes.py                possible causes of an "uncertain" answer
 ├── signal_config.py         shared settings: classes, feature names, ranges, limits
 ├── prepare.py               shift, filter, resample; loudest windows
@@ -400,9 +516,9 @@ backend/
 ├── explore_url.py           shareable-link parsing with snapping and notes
 ├── real_example.py          the bundled recording's credit and description
 ├── streamlit_app.py         the Streamlit lab
-├── tools/                   fetch and evaluate real recordings; dump the OpenAPI document
+├── tools/                   fetch and evaluate real recordings; compare training variants and classifiers; dump the OpenAPI document
 ├── examples/                the bundled recording and its attribution
-└── tests/                   414 tests
+└── tests/                   485 tests
 frontend/
 └── src/
     ├── app/                 /, /explore, /analyze, /model, /about
@@ -475,7 +591,7 @@ for a forgotten run. The full document is at `/docs`.
 
 ## Testing
 
-**456 tests**, all offline, run on Python 3.10 and 3.12 by GitHub Actions
+**485 tests**, all offline, run on Python 3.10 and 3.12 by GitHub Actions
 alongside the frontend's lint and type-checked build and the check that the
 committed API types match the backend.
 
@@ -484,10 +600,23 @@ committed API types match the backend.
   never crosses, the fingerprint is everywhere, file text is never echoed),
   CORS, cache eviction, upload limits (refused before reading, never written
   to disk), and that the bundled recording gives the documented counts (30
-  uncertain, 20 of them with a power step; 60 uncertain after resampling).
+  uncertain as recorded, 20 of them with a power step; QPSK in at least 26 of
+  the 60 windows after resampling, and BPSK in none).
 - `test_uncertain.py` repeats the measurements the Model page shows: the
   false-reject rate, accuracy when answered, and the probe flag rates by SNR,
-  with floors that fail the build if the model drifts.
+  with floors that fail the build if the model drifts, and the known limits
+  (16-QAM below 6 dB, signals far below the training range) as tests of their own.
+- `test_channels.py` checks the training channels: that two root-raised-cosine
+  pulses make a pulse without intersymbol interference, that part-band noise
+  lies where it should, that drawn channels stay in their ranges, that each
+  symbol-instant feature reads the signal it is meant to, and that a wandering
+  carrier weakens the fourth-power line but not the steps between symbols.
+  `test_compare_training.py` repeats the comparison behind the choice of
+  model: textbook training declines the real windows, random channels alone
+  name the probes too, and one fit per training condition flags no more.
+- `test_real_example.py` holds the real-recording result: after resampling,
+  at least 26 of the 28 windows inside a packet's QPSK are named QPSK (28 were
+  measured) and none is given another class's name.
 - `test_evidence.py` checks that the distance shares add up exactly, that
   each "expected" value gives exactly the distance it promises and that no
   nearby value does better, that the score pushes rebuild the log-odds, and
@@ -509,8 +638,9 @@ committed API types match the backend.
   the bundled recording's byte-for-byte rebuild are each covered.
 
 What the suite proves is that the pipeline runs and that the measured numbers
-hold. It does not prove the model works on real signals; the bundled
-recording is there to show that it mostly does not, and why.
+hold. It does not prove the model works on real signals in general: one real
+recording is named correctly after resampling, and the training ranges were
+chosen with that recording in view.
 
 ## What I would do differently
 
@@ -536,6 +666,13 @@ test passed, because the floors were measured with the broken features. One
 test that a clean QPSK window at 14 dB scores high on the fourth-power line
 would have caught it on the first day. Measuring the evidence for each
 decision is what finally exposed it.
+
+**Measure a recording before explaining it.** An earlier version of this README
+said that the satellite recording's weak fourth-power line came from its pulse
+shape. Simulating that pulse shape at the recording's SNR gives 0.50, not the
+recording's 0.32; a wandering carrier accounts for the rest. One simulation
+would have caught the wrong explanation, and the right one changed which
+features the model needed.
 
 ## Running it
 
@@ -571,7 +708,7 @@ an example run.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ALLOWED_ORIGINS` | `http://localhost:3000` | CORS origins, comma-separated |
-| `MODEL_SEED`, `CAPTURES_PER_CLASS`, `WINDOWS_PER_CAPTURE` | 42, 100, 4 | training settings; part of the fingerprint |
+| `MODEL_SEED`, `CAPTURES_PER_CLASS`, `WINDOWS_PER_CAPTURE` | 42, 200, 4 | training settings; part of the fingerprint |
 | `RUN_CACHE_SIZE`, `RUN_TTL_SECONDS` | 32, 1800 | how many analyses one process remembers, for how long |
 | `MAX_UPLOAD_BYTES` | 8,000,000 | largest request body `/analyze` accepts |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | API base for the frontend; required in production |
@@ -584,8 +721,8 @@ Blueprint) creates both halves on the free plan: `spectrum-sense-api` and
 blueprint, so nothing has to be typed in: the API allows the website's origin,
 and the website calls the API. Prefer Vercel for the website? Deploy
 `frontend/` there with `NEXT_PUBLIC_API_URL` set to the API's address, and set
-the API's `ALLOWED_ORIGINS` to the Vercel origin. The model trains in under a
-second at startup.
+the API's `ALLOWED_ORIGINS` to the Vercel origin. The model trains in about 3
+seconds at startup.
 
 The free plan puts the API to sleep when it is idle, and waking it can take
 most of a minute. The pages wait for it instead of failing: a server-rendered
@@ -704,15 +841,21 @@ within the training range (100 captures of each type and timing;
 
 - **Resampling to a lower rate helps.** At 20 samples per symbol, every window
   was answered "uncertain" as recorded. Resampled by 2/5 to 8 samples per
-  symbol, 65% of BPSK and 88% of QPSK windows were named correctly, and the
-  rest were uncertain.
-- **Resampling to a higher rate does not.** At 4 samples per symbol, 33% of
-  BPSK and 62% of QPSK windows were named correctly as recorded, and the rest
-  were uncertain. Resampled by 2/1, every window was uncertain: interpolation
-  fills only the old band, so half of the new band holds no noise, unlike the
-  noise the model learned. A filter narrower than the band leaves part of it
-  empty too, so the tab says how much of the prepared band is filled whenever
-  that is less than 95%.
+  symbol, every BPSK window and 97% of QPSK windows were named correctly, and
+  the rest were uncertain.
+- **Resampling to a higher rate helps too.** At 4 samples per symbol, every
+  BPSK window and 91% of QPSK windows were answered "uncertain" as recorded,
+  and most of the other QPSK windows, at low SNR, were called noise. Resampled
+  by 2/1, 98% of BPSK and 94% of QPSK windows were named correctly, and the
+  rest were uncertain. Interpolation fills only the old band, so half of the
+  new band holds no noise; the model trains on noise that fills 40% to 100% of
+  the band, which covers that.
+- **A band less than 40% full is outside the training range.** A filter much
+  narrower than the band leaves most of it empty: keeping 170 Hz of the bundled
+  recording before resampling fills 17% of the prepared band, and 52 of the 60
+  windows are then declined. The tab says how much of the prepared band is
+  filled whenever that is less than 95%, and whether that is within what the
+  model learned.
 
 ## Get real radio data
 
@@ -793,38 +936,50 @@ band, much like the white noise the "noise" class was trained on.
 
 ### What to expect from the model
 
-The model expects rectangular pulses at 8 samples per symbol; this recording
-has root-raised-cosine pulses at 4, and a 1,024-sample window often mixes
-packet and gap. An answer on it is an experiment, not a score.
-`python tools/evaluate_real.py --fetch` classifies every window of the whole
-recording, and of the start of MIGOU-MOD (real BPSK sent over the air, below),
-and sorts the Intelsat windows by power into inside a packet, in a gap, or
-mixed. In October 2026 the model answered "uncertain" for 575 of the
-recording's 582 windows: all 104 inside a packet and all but one of the 472
-mixed ones, which was called QPSK. The 6 windows in a gap were all called
-noise. Every one of MIGOU-MOD's 1,098 BPSK windows was uncertain too, as
-recorded and resampled to 8 samples per symbol. Before the
-[feature fix](#a-feature-bug-and-what-fixing-it-cost), the same tool counted
-87 of the 104 in-packet windows as QPSK, all correctly. A QPSK answer was weak
-evidence even then: before the "uncertain" answer existed, the loudest
-in-packet window was called QPSK with a score of 0.975, but so was a recording
-of analog FM.
+The model reads a symbol every 8 samples and has trained on simulated signals
+only. This recording has 4 samples per symbol, so it has to be resampled by 2
+first (a symbol rate of 125 on the Analyze page), and a 1,024-sample window
+often mixes packet and gap. `python tools/evaluate_real.py` classifies every
+window of the bundled excerpt and sorts the windows by power into inside a
+packet, in a gap, or mixed
+([results/real_data_results.md](backend/results/real_data_results.md)):
 
-The bundled excerpt shows why. Its gaps (about 900 samples) are shorter than a
-window, so 20 of its 30 windows mix gap and packet: their power jumps by 6 to
-8 dB partway through, which no training window does, and all 20 are answered
-"uncertain" as unlike the training data, with that power change named as a
-possible cause. The 10 windows that lie entirely inside a packet are
-"uncertain" too: their fourth-power line is about half what the QPSK fit
-expects, and each one's evidence says so. No window of the excerpt is gap
-alone.
+| Condition | Windows | Right answer | Count | noise | BPSK | QPSK | uncertain |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| As recorded (4 samples per symbol) | inside a packet | QPSK | 10 | 0 | 0 | 0 | 10 |
+| As recorded | mixed | none | 20 | 0 | 0 | 0 | 20 |
+| Resampled by 2/1 to 8 samples per symbol | inside a packet | QPSK | 28 | 0 | 0 | **28** | 0 |
+| Resampled by 2/1 | in a gap | noise | 1 | **1** | 0 | 0 | 0 |
+| Resampled by 2/1 | mixed | none | 31 | 3 | 0 | 4 | 24 |
 
-Preparing the excerpt does not help. Resampled to 8 samples per symbol (a
-symbol rate of 125), it holds 60 windows, and all of them are answered
-"uncertain" as unlike the training data, well beyond the distance limit.
-Moving the middle of its band, about 80 Hz below the center, to 0 Hz and
-keeping 170 Hz around it before resampling leaves every window uncertain too,
-and a shift alone changes no answer.
+"Inside a packet" leaves out each packet's BPSK syncword and 32 samples at
+each edge; the packet edges are found from signal power, so the right answers
+are a heuristic, not the author's labels.
+
+As recorded, the excerpt's gaps (about 900 samples) are shorter than a window,
+so 20 of its 30 windows mix gap and packet: their power jumps by 6 to 8 dB
+partway through, which no training window does, and all 20 are answered
+"uncertain" with that power change named as a possible cause. The 10 windows
+that lie entirely inside a packet are "uncertain" too, because of the timing:
+the amplitude where the model expects the symbol instants is far less steady
+than QPSK's, and each one's evidence says so. Resampled, a gap is long enough
+to fill one window, and the windows inside a packet are named.
+
+`python tools/evaluate_real.py --fetch` adds the whole recording (about 1,160
+prepared windows) and the start of MIGOU-MOD (real BPSK sent over the air,
+below). Those two have not been measured with this model. They were measured
+in October 2026 with the model trained on rectangular pulses alone, which
+answered "uncertain" for 575 of the whole recording's 582 windows as recorded
+and for every one of MIGOU-MOD's 1,098 BPSK windows, as recorded and resampled
+to 8 samples per symbol. MIGOU-MOD is the fairer test of the two: the
+simulator's ranges were chosen after measuring the Intelsat recording, and it
+has never been compared with MIGOU-MOD.
+
+A QPSK answer was weak evidence in the first version of the app: before the
+"uncertain" answer existed, the loudest in-packet window was called QPSK with a
+score of 0.975, but so was a recording of analog FM. What makes the answer
+worth more now is what the same model declines: 8PSK and a bare tone at the
+same SNR, and this recording itself at the wrong timing.
 
 ### Other sources of real I/Q
 
@@ -908,13 +1063,16 @@ downloads timed out when we tried).
   forbids without consent
 - No frontend tests beyond lint and the type-checked build; the Streamlit lab
   keeps its `AppTest` coverage for that reason
-- The app's model is the synthetic baseline: three classes, rectangular
-  pulses, no fading. The extended model (seven classes) is in the tools, not
-  yet in the API or the pages. Pulse-shaped training comes first, since the fourth-power line
-  shows that real root-raised-cosine QPSK is unlike the training data; an
-  earlier trial named pulse-shaped BPSK and QPSK but stopped catching 16-QAM
-  until features taken at the symbol instants, after a matched filter, were
-  added. Then 16-QAM as a class, a validation split by capture, and a small
+- The app's model is a synthetic baseline: three classes, one symbol timing
+  (8 samples per symbol, so a recording has to be resampled by hand; a
+  symbol-rate estimate would remove that step), and no fading or multipath.
+- A blind real-data test. The training ranges were chosen after measuring the
+  bundled recording; the whole Intelsat file and MIGOU-MOD's over-the-air BPSK
+  (`tools/evaluate_real.py --fetch`) are the next measurements, and MIGOU-MOD
+  is the one the simulator was never tuned against.
+- The extended model (seven classes) is in the tools, not yet in the API or
+  the pages, and it still trains on textbook channels only. Giving it the
+  random channels comes first; then a validation split by capture, and a small
   PyTorch model on raw I/Q, each with the same train/validation/test capture ids
 - Rule-based link parsing, so an unusual link value falls back to a default
   with a note rather than failing

@@ -57,23 +57,25 @@ ABOUT = (
     "that helps the receiver find the packet; the rest of the packet is QPSK.\n"
     f"- **Different timing:** 125 symbols per second at {SAMPLE_RATE} samples per "
     "second gives 4 samples per symbol, with smoothly shaped (root-raised-cosine) "
-    f"pulses. The model was trained on {SAMPLES_PER_SYMBOL} samples per symbol with "
-    "rectangular pulses.\n"
+    f"pulses. The model reads symbols every {SAMPLES_PER_SYMBOL} samples.\n"
     "- **The gaps:** the noise between packets is spread fairly evenly across the "
     "recorded band, much like the model's training noise. But every gap is shorter "
     f"than a {SAMPLES_PER_WINDOW:,}-sample window, so no window here holds gap alone.\n"
-    '- **Why every window is "uncertain":** most windows hold part of a gap and part '
-    "of a packet, so their power jumps by about 6 dB partway through. No training "
-    'window does that, so the model answers "uncertain" because the window is unlike '
-    "the training data. Windows that lie entirely inside a packet are answered "
-    '"uncertain" too: their fourth-power line, the clearest sign of QPSK, is about '
-    "half as strong as the model's own QPSK would show, because smoothly shaped pulses "
-    "spend much of each symbol between the four phases. Choose a window to see this "
-    "under \"Why this answer\". The model has seen only rectangular pulses, and says "
-    "so rather than guess.\n"
-    '- **Preparing it does not help:** under "Prepare the recording (optional)", a '
+    '- **As recorded, every window is "uncertain":** most windows hold part of a gap '
+    "and part of a packet, so their power jumps by about 6 dB partway through. No "
+    'training window does that, so the model answers "uncertain" because the window is '
+    "unlike the training data. Windows that lie entirely inside a packet are answered "
+    f'"uncertain" too: the model looks for a symbol every {SAMPLES_PER_SYMBOL} samples, '
+    "and at 4 samples per symbol it reads two symbols as one, so the amplitude at its "
+    "symbol instants is far less steady than QPSK's. Choose a window to see this under "
+    '"Why this answer".\n'
+    '- **Prepared, the model names it:** under "Prepare the recording (optional)", a '
     f"symbol rate of 125 resamples the excerpt to {SAMPLES_PER_SYMBOL} samples per symbol "
-    'and 60 windows, and every one of them is answered "uncertain" because it is unlike '
-    "the training data. Resampling to a higher rate leaves half of the band without "
-    "noise, which the model never saw."
+    "and 60 windows. All 28 windows that lie inside the QPSK part of a packet are "
+    "named QPSK, and the one window that lies in a gap is named noise. The windows "
+    'that straddle a packet edge or its BPSK syncword are mostly "uncertain". The '
+    "model was trained on simulated signals only: on root-raised-cosine as well as "
+    "rectangular pulses, on noise that fills part of the band, which is what "
+    "resampling to a higher rate leaves, and on a carrier whose phase wanders, as "
+    "this link's does."
 )

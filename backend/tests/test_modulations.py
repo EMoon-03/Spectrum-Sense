@@ -39,7 +39,7 @@ class ExtendedFeatureTests(unittest.TestCase):
         window = m.synthesize("8PSK", self.rng, 1, snr_db=8.0)[0][0]
         features = m.extract_extended_features(window)
         self.assertEqual(features.shape, (len(m.EXTENDED_FEATURE_NAMES),))
-        self.assertEqual(len(m.EXTENDED_FEATURE_NAMES), 12)
+        self.assertEqual(len(m.EXTENDED_FEATURE_NAMES), 15)
 
     def test_invariant_to_amplitude_phase_and_frequency_shift(self):
         for kind in ("8PSK", "16-QAM", "AM", "FM"):

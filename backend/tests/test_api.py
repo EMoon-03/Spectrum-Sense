@@ -140,7 +140,7 @@ class ExploreTests(ApiTestCase):
 
     def test_every_decision_carries_its_evidence_and_possible_causes(self):
         named = self.client.get("/explore", params={"signal": "BPSK", "snr": 12, "seed": 1}).json()["decision"]
-        refused = self.client.get("/explore", params={"signal": "BPSK", "snr": -2, "seed": 11}).json()["decision"]
+        refused = self.client.get("/explore", params={"signal": "BPSK", "snr": -2, "seed": 2}).json()["decision"]
         for decision in (named, refused):
             evidence = decision["evidence"]
             self.assertEqual([item["name"] for item in evidence["features"]], list(FEATURE_NAMES))
@@ -229,10 +229,16 @@ class AnalyzeTests(ApiTestCase):
         body = response.json()
         self.assertEqual(body["run_id"], first["run_id"])
         self.assertEqual(len(body["windows"]), 60)
-        self.assertTrue(all(item["label"] == UNCERTAIN for item in body["windows"]))
+        # Measured: 32 QPSK, 4 noise, 24 uncertain. The 28 windows inside a
+        # packet's QPSK are all named (tests/test_real_example.py); the rest
+        # straddle an edge, so the floors leave room for another platform.
+        counts = {item["label"]: item["count"] for item in body["counts"]}
+        self.assertGreaterEqual(counts["QPSK"], 26)
+        self.assertEqual(counts["BPSK"], 0)
+        self.assertGreaterEqual(counts[UNCERTAIN], 15)
         self.assertEqual(body["preparation"]["samples_per_symbol"], 8)
         self.assertEqual(body["preparation"]["ratio"], [2, 1])
-        self.assertTrue(body["preparation"]["band_note"])
+        self.assertIn("within what it learned", body["preparation"]["band_note"])
         # The same run reads back with the new preparation.
         again = self.client.get(f"/runs/{first['run_id']}").json()
         self.assertEqual(len(again["windows"]), 60)

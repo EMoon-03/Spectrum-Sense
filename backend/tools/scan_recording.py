@@ -10,9 +10,10 @@ with the demo model (noise, BPSK, QPSK) or the extended model (also 8PSK,
   NAME.scan.csv  one row per window: time, level above the noise floor, answer
 
 Windows the model does not recognize are answered "uncertain", with the reason.
-The models are trained on simulated signals with rectangular pulses at 8
-samples per symbol; real recordings usually need resampling first (see the
-README's "Get real radio data"), and an answer on them is evidence, not proof.
+The models are trained on simulated signals at 8 samples per symbol (the demo
+model on rectangular and root-raised-cosine pulses, the extended one on
+rectangular pulses only); real recordings usually need resampling first (see
+the README's "Get real radio data"), and an answer on them is evidence, not proof.
 
 Examples:
   python tools/scan_recording.py examples/intelsat37e_qpsk_excerpt.sigmf

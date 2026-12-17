@@ -1,7 +1,7 @@
 import type { Decision } from "@/lib/api";
 import { formatDistance, formatPct } from "@/lib/format";
 
-/** How many features the card lists before "All eight features". */
+/** How many features the card lists before the full table. */
 const SHOWN = 3;
 
 /**
