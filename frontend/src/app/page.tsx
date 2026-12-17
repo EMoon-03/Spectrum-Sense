@@ -80,13 +80,13 @@ export default function Home() {
           <div>
             <h2 className="serif border-b border-rule pb-2 text-xl text-ink">What it is</h2>
             <p className="mt-4 text-sm leading-relaxed text-ink-muted">
-              A small, CPU-only learning exercise on synthetic data: three classes, a modest baseline, a few features (second- and fourth-order complex moments, amplitude variability, symbol-spaced phase differences), and a split by capture so sibling windows never land in both training and test.
+              A small, CPU-only learning exercise on synthetic data: three classes, a modest baseline, eleven features (second- and fourth-order complex moments, amplitude variability, phase steps between symbols, and the signal at its symbol instants), training captures that each pass through a random channel, and a split by capture so sibling windows never land in both training and test.
             </p>
           </div>
           <div>
             <h2 className="serif border-b border-rule pb-2 text-xl text-ink">What it is not</h2>
             <p className="mt-4 text-sm leading-relaxed text-ink-muted">
-              A validated RF receiver, an electronic-warfare system, or evidence about real recordings. The model expects rectangular pulses at 8 samples per symbol; the bundled real recording has root-raised-cosine pulses at 4, and most of its windows come back &ldquo;uncertain&rdquo;, which is the right answer.{" "}
+              A validated RF receiver, an electronic-warfare system, or evidence about real recordings. The model reads a symbol every 8 samples; the bundled real recording has 4 samples per symbol, and as recorded every window comes back &ldquo;uncertain&rdquo;, which is the right answer. Resampled to 8, its QPSK is named.{" "}
               <Link href="/about" className="text-accent underline underline-offset-4">The method, in full.</Link>
             </p>
           </div>
