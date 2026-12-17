@@ -1,5 +1,5 @@
 # One-click deploy of both halves on Render's free plan: open
-# https://render.com/deploy?repo=https://github.com/EMoon-03/spectrum_sense
+# https://render.com/deploy?repo=https://github.com/EMoon-03/Spectrum-Sense
 # Each service learns the other's public address from this file, so nothing
 # has to be typed in. Free services sleep when idle; the first visit can take
 # about a minute while the API wakes, and the pages say so while they wait.
