@@ -1,9 +1,39 @@
-# SpectrumSense
+<h1 align="center">SpectrumSense</h1>
 
-A signal classifier that says "uncertain" when it should. SpectrumSense
-simulates complex I/Q samples for noise, BPSK, and QPSK, extracts eleven
-explainable features, trains a logistic-regression baseline, and serves it
-behind a typed API with a Next.js front end: simulate a window, analyze your
+<p align="center">
+  <b>A signal classifier that says "uncertain" when it should.</b><br>
+  Trained on simulated radio signals only, it names the QPSK in a real satellite
+  recording and declines what it has not learned.
+</p>
+
+<p align="center">
+  <a href="https://github.com/EMoon-03/spectrum_sense/actions/workflows/tests.yml"><img src="https://github.com/EMoon-03/spectrum_sense/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/python-3.10%20%7C%203.12-3776AB?logo=python&logoColor=white" alt="Python 3.10 and 3.12">
+  <img src="https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/web-Next.js-000000?logo=nextdotjs&logoColor=white" alt="Next.js">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="#a-tour-of-the-app">Tour</a> ·
+  <a href="#the-central-design-decision">Design decision</a> ·
+  <a href="#what-the-real-recording-taught">The real recording</a> ·
+  <a href="#running-it">Run it</a> ·
+  <a href="#not-built">Limits</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/analyze-timeline.png" alt="The Analyze page's timeline for the bundled satellite recording: ten runs of windows named QPSK, four windows named noise, and 24 answered uncertain">
+</p>
+<p align="center"><sub>
+  The bundled satellite recording on the Analyze page, resampled to the model's timing.
+  Each run of diamonds is one real QPSK packet, each circle a gap of noise, and each
+  triangle a window the model declined, mostly at a packet's edge.
+</sub></p>
+
+SpectrumSense simulates complex I/Q samples for noise, BPSK, and QPSK, extracts
+eleven explainable features, trains a logistic-regression baseline, and serves
+it behind a typed API with a Next.js front end: simulate a window, analyze your
 own SDR recording, and read what the model measured about itself.
 
 The model trains on simulated signals only, and it names a real one: resampled
@@ -21,7 +51,7 @@ training and measures the change on a held-out stretch of it.
 It is a small, CPU-only learning exercise on synthetic data, not a validated
 RF receiver or an EW system.
 
-**3 classes in the app · 7 in the extended model · 1,024-sample windows · 485 tests · one real recording (CC BY 4.0)**
+<p align="center"><b>3 classes in the app · 7 in the extended model · 1,024-sample windows · 485 tests · one real recording (CC BY 4.0)</b></p>
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/EMoon-03/spectrum_sense)
 
@@ -29,6 +59,7 @@ RF receiver or an EW system.
 
 ## Contents
 
+- [A tour of the app](#a-tour-of-the-app): screenshots of each page
 - [The problem](#the-problem)
 - [The central design decision](#the-central-design-decision)
 - [Why this answer](#why-this-answer)
@@ -47,6 +78,74 @@ RF receiver or an EW system.
 - [Not built](#not-built)
 
 ---
+
+## A tour of the app
+
+The pages share one model and one API. Every number in these screenshots is
+measured by the running app; `docs/screenshots/capture.mjs` retakes them.
+
+### Explore: simulate one window and read the answer
+
+<p align="center">
+  <img src="docs/screenshots/explore.png" alt="The Explore page: a simulated QPSK window at 12 dB is named QPSK, with its distance to the nearest class, its scores, and the features that hold the distance">
+</p>
+
+A simulated QPSK window at 12 dB. The answer comes with the two limits it
+passed (distance 2.97 against 5.06, top score 1.00 against 0.60) and the
+features that hold its distance. The page address holds the settings, so a
+link reproduces the example exactly.
+
+### Analyze: when the model declines, it says why
+
+<p align="center">
+  <img src="docs/screenshots/analyze-uncertain.png" alt="One window of the real recording answered uncertain: the scores say noise at 0.99, the distance is 29.29 against a limit of 5.06, and the possible cause is a power change within the window">
+</p>
+
+Window 1 of the recording above holds a gap and the start of a packet. The scores say
+noise at 0.99; the model declines anyway, because the window is 29.29 from the
+nearest trained class against a limit of 5.06. It names a measured cause (the
+power changes by 6.7 dB within the window) and shows which features put the
+window that far away.
+
+### Model: what it measured about itself
+
+<p align="center">
+  <img src="docs/screenshots/model.png" alt="The Model page: 99.2% test accuracy, 4.0% of known windows answered uncertain, 99.7% accuracy on the windows it answered, and the same by SNR band">
+</p>
+
+Held-out accuracy, how often the model declines a signal it should know, and
+both by SNR band, on captures that never touched training. The same page lists
+how often it flags signal types it never trained on, and the settings it
+trained with.
+
+<details>
+<summary><b>More screenshots</b>: the spectrogram, the preparation step, a named real window, the plots, the probe table</summary>
+
+<br>
+
+**The whole recording as a spectrogram**, with a description of it in words.
+
+<img src="docs/screenshots/analyze-spectrogram.png" alt="Spectrogram of the prepared recording: the signal's band in yellow, with the packets as brighter stripes">
+
+**Preparing a recording**: shift, filter, and resample to the model's 8 samples
+per symbol. The note says how much of the band is filled and whether the model
+trained on that.
+
+<img src="docs/screenshots/analyze-prepare.png" alt="The preparation panel with a symbol rate of 125, the resampling step it ran, and a note that half of the band is filled, which is within what the model learned">
+
+**A real window inside a packet, named QPSK.**
+
+<img src="docs/screenshots/analyze-named.png" alt="Window 3 of the real recording named QPSK, with a distance of 3.66 against a limit of 5.06">
+
+**The time, I/Q, and spectrum views** of the simulated window above.
+
+<img src="docs/screenshots/explore-plots.png" alt="I and Q over time, the I/Q plane with four clusters, and the FFT magnitude of a simulated QPSK window">
+
+**Signals the model never trained on**, and how often each is answered "uncertain".
+
+<img src="docs/screenshots/model-probes.png" alt="The two checks behind the uncertain answer and the share of 8PSK, 16-QAM, and tone windows flagged at 5 and 10 dB">
+
+</details>
 
 ## The problem
 
