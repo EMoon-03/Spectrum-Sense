@@ -1,7 +1,6 @@
 """The one demo model a process serves, and its fingerprint.
 
-The model is trained once per process from a fixed seed (a fraction of a
-second) and never from user data. MODEL_VERSION hashes everything that
+The model is trained once per process from a fixed seed (a few seconds) and never from user data. MODEL_VERSION hashes everything that
 determines its answers: the training settings, the shared signal settings,
 the source of every spectrum_sense function and class that generates,
 measures, trains, or decides (FINGERPRINTED), and the versions of Python and
@@ -38,12 +37,20 @@ _ROOT = Path(__file__).resolve().parents[1]
 # reports about the model.
 FINGERPRINTED = (
     spectrum_sense.complex_gaussian,
+    spectrum_sense.root_raised_cosine,
+    spectrum_sense.band_noise,
+    spectrum_sense.Channel,
+    spectrum_sense.draw_channel,
     spectrum_sense.generate_capture,
+    spectrum_sense._noise,
+    spectrum_sense._shaped,
     spectrum_sense._transmit,
     spectrum_sense.generate_probe_capture,
     spectrum_sense.line_strength,
+    spectrum_sense.symbol_instant_features,
     spectrum_sense.extract_features,
     spectrum_sense.make_dataset,
+    spectrum_sense.window_conditions,
     spectrum_sense.NoveltyModel,
     spectrum_sense.fit_novelty,
     spectrum_sense.novelty_distance,
@@ -127,4 +134,8 @@ def training_settings() -> dict:
         "samples_per_window": signal_config.SAMPLES_PER_WINDOW,
         "snr_db_range": list(signal_config.SNR_DB_RANGE),
         "freq_offset_range": list(signal_config.FREQ_OFFSET_RANGE),
+        "pulses": list(signal_config.PULSES),
+        "rolloff_range": list(signal_config.ROLLOFF_RANGE),
+        "band_fill_range": list(signal_config.BAND_FILL_RANGE),
+        "phase_wander_range": list(signal_config.PHASE_WANDER_RANGE),
     }

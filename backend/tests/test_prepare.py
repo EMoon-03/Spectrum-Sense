@@ -216,8 +216,8 @@ class PrepareRecordingTests(unittest.TestCase):
         self.assertEqual(
             prepared.band_note,
             "Only about 20% of the prepared band holds the recording's signal and noise; "
-            "the filter left the rest empty. The model learned noise that fills the whole "
-            'band, so expect more "uncertain" answers.',
+            "the filter left the rest empty. The model trained on noise that fills at least "
+            '40% of the band, so expect more "uncertain" answers.',
         )
 
     def test_resampling_to_a_symbol_rate_keeps_a_tone_at_its_frequency(self):
@@ -472,10 +472,13 @@ class ModelOnPreparedSignalsTests(unittest.TestCase):
         # The other windows are uncertain, never the wrong class.
         self.assertLessEqual(set(resampled), {"correct", UNCERTAIN})
 
-    def test_resampling_four_samples_per_symbol_to_eight_leaves_the_model_uncertain(self):
+    def test_resampling_four_samples_per_symbol_to_eight_helps_too(self):
+        # Interpolation fills only half of the new band with noise. The model
+        # trained on part-filled bands, so it names these windows as well.
         recorded, resampled = self.shares(4)
-        self.assertGreaterEqual(recorded["correct"], 0.3)
-        self.assertGreaterEqual(resampled.get(UNCERTAIN, 0), 0.9)
+        self.assertLessEqual(recorded.get("correct", 0), 0.1)
+        self.assertGreaterEqual(resampled["correct"], 0.6)
+        self.assertLessEqual(set(resampled), {"correct", UNCERTAIN})
 
 if __name__ == "__main__":
     unittest.main()

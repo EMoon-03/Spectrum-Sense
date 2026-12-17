@@ -97,15 +97,20 @@ class EvidenceTests(unittest.TestCase):
         tones = generate_probe_capture("tone", np.random.default_rng(8), 25, snr_db=10)
         for window in tones:
             evidence = explain_features(self.model, extract_features(window))
-            self.assertGreater(evidence.distance_shares[index], 0.8)
+            self.assertGreater(evidence.distance_shares[index], 0.7)
 
-    def test_8psk_is_far_mostly_in_the_fourth_power_line(self):
-        index = FEATURE_NAMES.index("fourth-power line")
+    def test_8psk_is_far_mostly_in_the_four_phase_steps_at_the_symbol_instants(self):
+        # 8PSK steps by multiples of 45 degrees, and half of those are not
+        # multiples of 90: the largest share of its distance lies there, where
+        # a wandering carrier cannot hide it, not in the fourth-power line.
+        index = FEATURE_NAMES.index("four-phase steps at symbol instants")
         windows = generate_probe_capture("8PSK", np.random.default_rng(9), 25, snr_db=10)
-        shares = [
-            explain_features(self.model, extract_features(w)).distance_shares[index] for w in windows
-        ]
-        self.assertGreater(np.median(shares), 0.4)
+        shares = np.array(
+            [explain_features(self.model, extract_features(w)).distance_shares for w in windows]
+        )
+        medians = np.median(shares, axis=0)
+        self.assertEqual(int(np.argmax(medians)), index)
+        self.assertGreater(medians[index], 0.25)
 
     def test_one_feature_must_not_be_a_single_share_story_by_default(self):
         # A summary names features until they hold half the distance, at most three.

@@ -43,7 +43,7 @@ ALLOWED_ORIGINS = origins(os.getenv("ALLOWED_ORIGINS", "http://localhost:3000"))
 # Training settings of the demo model. Changing any of them changes every
 # answer, which is why they are part of the model fingerprint.
 MODEL_SEED = _int("MODEL_SEED", 42)
-CAPTURES_PER_CLASS = _int("CAPTURES_PER_CLASS", 100)
+CAPTURES_PER_CLASS = _int("CAPTURES_PER_CLASS", 200)
 WINDOWS_PER_CAPTURE = _int("WINDOWS_PER_CAPTURE", 4)
 
 # How many analyzed recordings one process keeps in memory for follow-up

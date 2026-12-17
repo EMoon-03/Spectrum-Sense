@@ -4,6 +4,7 @@ import unittest
 
 import numpy as np
 
+from signal_config import FEATURES
 from spectrum_sense import (
     CLASSES,
     SAMPLES_PER_SYMBOL,
@@ -20,12 +21,14 @@ class FeatureExtractionTests(unittest.TestCase):
         # overflow, and division by zero must never be hidden by the tests.
         with np.errstate(over="raise", invalid="raise", divide="raise", under="ignore"):
             features = extract_features(window)
-        self.assertEqual(features.shape, (8,))
+        self.assertEqual(features.shape, (len(FEATURES),))
         self.assertTrue(np.isfinite(features).all())
         return features
 
     def test_constant_nonzero_window_has_known_features(self):
-        expected = [1, 1, 0, 1, 1, 1, 1, 1]
+        # The last three are measured at the symbol instants: no amplitude
+        # spread, and every phase step is 0.
+        expected = [1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1]
         for value in (1 + 0j, 3 + 4j, -3 - 4j):
             with self.subTest(value=value):
                 features = self.extract_checked(
@@ -59,7 +62,7 @@ class FeatureExtractionTests(unittest.TestCase):
                     np.full(SAMPLES_PER_WINDOW, value, dtype=np.complex128)
                 )
                 np.testing.assert_allclose(
-                    features, [1, 1, 0, 1, 1, 1, 1, 1], rtol=1e-11, atol=1e-12
+                    features, [1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1], rtol=1e-11, atol=1e-12
                 )
 
     def test_all_zero_window_is_rejected(self):
@@ -89,8 +92,10 @@ class FeatureExtractionTests(unittest.TestCase):
         features = self.extract_checked(
             np.ones(SAMPLES_PER_SYMBOL + 1, dtype=np.complex128)
         )
+        # Nine samples hold no two symbols clear of the matched filter's
+        # edges, so the three symbol-instant features are 0.
         np.testing.assert_allclose(
-            features, [1, 1, 0, 1, 1, 1, 1, 1], rtol=1e-11, atol=1e-12
+            features, [1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0], rtol=1e-11, atol=1e-12
         )
 
     def test_scalar_and_multidimensional_inputs_are_rejected(self):

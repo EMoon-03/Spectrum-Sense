@@ -10,6 +10,7 @@ import importlib.util
 from io import BytesIO, StringIO
 import json
 from pathlib import Path
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -49,6 +50,10 @@ from spectrum_sense import build_demo_model, classify_recording, explain_feature
 
 
 BUILDER = Path(__file__).resolve().parents[1] / "tools" / "make_real_example.py"
+if str(BUILDER.parent) not in sys.path:
+    sys.path.insert(0, str(BUILDER.parent))
+import evaluate_real  # noqa: E402
+import make_real_example  # noqa: E402
 FREQUENCY = 3_671_055_830
 # The original recording's SigMF metadata, as published on Zenodo.
 ORIGINAL_GLOBAL = {
@@ -228,50 +233,66 @@ class BundledFileTests(unittest.TestCase):
         self.assertIn('Windows that lie entirely inside a packet are answered "uncertain" too', ABOUT)
         self.assertEqual({result.labels[i] for i in inside}, {UNCERTAIN})
         self.assertEqual({result.reasons[i] for i in inside}, {REASON_UNFAMILIAR})
-        # "Their fourth-power line ... is about half as strong as the model's own
-        # QPSK would show": the evidence for each window inside a packet.
-        self.assertIn("is about half as strong as the model's own QPSK would show", ABOUT)
-        line = FEATURE_NAMES.index("fourth-power line")
+        # "The amplitude at its symbol instants is far less steady than
+        # QPSK's": the evidence for each window inside a packet.
+        self.assertIn("the amplitude at its symbol instants is far less steady than QPSK's", ABOUT)
+        spread = FEATURE_NAMES.index("symbol-instant amplitude spread")
         samples = bundled_samples()
+        largest = 0
         for index in inside:
             start = result.starts[index]
             features = extract_features(samples[start : start + SAMPLES_PER_WINDOW])
             evidence = explain_features(model, features)
             with self.subTest(window=index + 1):
                 self.assertEqual(evidence.nearest, "QPSK")
-                self.assertLess(evidence.values[line], 0.6 * evidence.expected[line])
-                self.assertGreater(evidence.distance_shares[line], 0.3)
+                self.assertGreater(evidence.values[spread], 1.1 * evidence.expected[spread])
+                self.assertGreater(evidence.distance_shares[spread], 0.15)
+            largest += int(np.argmax(evidence.distance_shares)) == spread
+        # Measured: it is the largest share in 9 of the 10 windows.
+        self.assertGreaterEqual(largest, 7)
 
-    def test_preparing_the_excerpt_does_not_help(self):
+    def test_prepared_the_model_names_the_packets_qpsk(self):
+        # The model has seen simulated signals only. Resampled to its 8
+        # samples per symbol, the real QPSK is named, and nothing is misnamed.
         model = build_demo_model().model
         recording = load_recording(EXAMPLE_PATH.name, EXAMPLE_PATH.read_bytes())
         prepared = prepare_recording(recording, PrepareSettings(symbol_rate=125.0))
         self.assertEqual(prepared.samples_per_symbol, SAMPLES_PER_SYMBOL)
         self.assertAlmostEqual(prepared.filled_share, 0.5)
+        self.assertIn("within what it learned", prepared.band_note)
         result = classify_recording(model, prepared.recording.samples)
         self.assertEqual(len(result.labels), 60)
-        self.assertEqual(set(result.labels), {UNCERTAIN})
-        self.assertEqual(set(result.reasons), {REASON_UNFAMILIAR})
-        # The README says the windows lie well beyond the distance limit.
-        self.assertGreater(float(result.distances.min()), 1.5 * model.distance_threshold)
-        # Keeping 170 Hz around the signal first does not help either.
+        up, down = prepared.ratio
+        parts = evaluate_real.window_parts(
+            make_real_example.loud_stretches(recording.samples),
+            [(start * down / up, (start + SAMPLES_PER_WINDOW) * down / up) for start in result.starts],
+        )
+        inside = [label for label, part in zip(result.labels, parts) if part == evaluate_real.PACKET]
+        gaps = [label for label, part in zip(result.labels, parts) if part == evaluate_real.GAP]
+        self.assertIn("All 28 windows that lie inside the QPSK part of a packet are named QPSK", ABOUT)
+        self.assertEqual(len(inside), 28)
+        # Measured: 28 of 28. The floor leaves room for another platform's
+        # arithmetic to move a window across the distance limit.
+        self.assertGreaterEqual(inside.count("QPSK"), 26)
+        self.assertEqual(inside.count("QPSK") + inside.count(UNCERTAIN), len(inside))
+        self.assertIn("the one window that lies in a gap is named noise", ABOUT)
+        self.assertEqual(len(gaps), 1)
+        self.assertLessEqual(set(gaps), {"noise", UNCERTAIN})
+        # Nothing in the recording is BPSK for a whole window.
+        self.assertNotIn("BPSK", result.labels)
+
+    def test_a_band_narrower_than_training_is_still_declined(self):
+        # Keeping 170 Hz around the signal leaves 17% of the prepared band
+        # filled, below the 40% the model trained on: most windows are declined.
+        model = build_demo_model().model
+        recording = load_recording(EXAMPLE_PATH.name, EXAMPLE_PATH.read_bytes())
         narrowed = prepare_recording(
             recording, PrepareSettings(offset=-80.0, bandwidth=170.0, symbol_rate=125.0)
         )
+        self.assertIn('expect more "uncertain" answers', narrowed.band_note)
         narrowed_result = classify_recording(model, narrowed.recording.samples)
-        self.assertEqual(set(narrowed_result.labels), {UNCERTAIN})
-        # A shift alone changes no answer.
-        shifted = prepare_recording(recording, PrepareSettings(offset=-80.0))
-        self.assertEqual(
-            classify_recording(model, shifted.recording.samples).labels,
-            classify_recording(model, recording.samples).labels,
-        )
-        for fragment in (
-            "a symbol rate of 125 resamples the excerpt to 8 samples per symbol and 60 windows",
-            'every one of them is answered "uncertain" because it is unlike the training data',
-            "leaves half of the band without noise",
-        ):
-            self.assertIn(fragment, ABOUT)
+        self.assertGreaterEqual(narrowed_result.labels.count(UNCERTAIN), 45)
+        self.assertLessEqual(set(narrowed_result.labels), {"QPSK", UNCERTAIN})
 
     def test_credit_names_the_author_links_and_changes(self):
         self.assertIn(f'"{TITLE}" by {AUTHOR}', CREDIT)

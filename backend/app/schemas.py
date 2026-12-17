@@ -61,6 +61,16 @@ class TrainingSettings(BaseModel):
     samples_per_window: int
     snr_db_range: list[float]
     freq_offset_range: list[float]
+    pulses: list[str] = Field(description="Pulse shapes of the training captures")
+    rolloff_range: list[float] = Field(
+        description="Excess bandwidth of the root-raised-cosine training pulses"
+    )
+    band_fill_range: list[float] = Field(
+        description="Share of the band that noise fills in the part-band training captures"
+    )
+    phase_wander_range: list[float] = Field(
+        description="Spread of the carrier phase's random walk in training, degrees per symbol"
+    )
 
 
 class UncertainLimits(BaseModel):

@@ -17,7 +17,7 @@ from scipy.signal import fftconvolve, firwin, resample_poly
 
 from iq_csv import MAX_SAMPLES
 from iq_formats import Recording
-from signal_config import SAMPLES_PER_SYMBOL, SAMPLES_PER_WINDOW
+from signal_config import BAND_FILL_RANGE, SAMPLES_PER_SYMBOL, SAMPLES_PER_WINDOW
 from spectrogram import FLOOR_DB
 from summaries import format_frequency, format_sample_rate
 
@@ -271,10 +271,19 @@ def _band_note(filled: float, *, filtered: bool, upsampled: bool) -> str:
         for cause, applies in (("the filter", filtered), ("the higher sample rate", upsampled))
         if applies
     ]
-    return (
+    start = (
         f"Only about {filled:.0%} of the prepared band holds the recording's signal and "
-        f"noise; {' and '.join(causes)} left the rest empty. The model learned noise that "
-        'fills the whole band, so expect more "uncertain" answers.'
+        f"noise; {' and '.join(causes)} left the rest empty."
+    )
+    least = BAND_FILL_RANGE[0]
+    if filled >= least:
+        return (
+            f"{start} The model trained on noise that fills {least:.0%} to 100% of the "
+            "band, so this is within what it learned."
+        )
+    return (
+        f"{start} The model trained on noise that fills at least {least:.0%} of the band, "
+        'so expect more "uncertain" answers.'
     )
 
 

@@ -8,7 +8,7 @@ top score, is answered "uncertain". Three new probes it never trains on test
 those checks: an unmodulated tone, 2-FSK, and an OFDM-like multicarrier signal.
 
 Everything here reuses the demo model's building blocks: the transmitter
-(_transmit), the shift-invariant line measurement (line_strength), the eight
+(_transmit), the shift-invariant line measurement (line_strength), the eleven
 demo features, the class fits behind the distance check, and the decision
 rule. The extended features add four columns the new classes need. The
 classifier can be the demo's logistic regression or a gradient-boosted tree
@@ -55,7 +55,7 @@ EXTENDED_PROBES = ("tone", "2-FSK", "OFDM")
 DIGITAL = ("BPSK", "QPSK", "8PSK", "16-QAM")
 ANALOG = ("AM", "FM")
 
-# The four columns added to the eight demo features.
+# The four columns added to the eleven demo features.
 EXTRA_FEATURES = (
     ("carrier line", "Strength of the spectral line in the signal itself; strong for AM and a bare tone."),
     ("eighth-power line", "Strength of the spectral line in the eighth power of each sample's phase; strong for BPSK, QPSK, and 8PSK."),
@@ -157,7 +157,7 @@ def synthesize(
 
 
 def extract_extended_features(window: np.ndarray) -> np.ndarray:
-    """The eight demo features, then EXTRA_FEATURES, all invariant to
+    """The eleven demo features, then EXTRA_FEATURES, all invariant to
     amplitude, carrier phase, and a frequency shift."""
     base = extract_features(window)  # validates the window
     window = np.asarray(window, dtype=np.complex128)

@@ -6,9 +6,10 @@ through an Intelsat 37e C-band transponder" by Daniel Estévez (CC BY 4.0,
 https://doi.org/10.5281/zenodo.13371136). It is a real over-the-air recording
 of QPSK packets relayed by a geostationary satellite. The author's blog and the
 modem's README describe it as 125 symbols/s with root-raised-cosine pulses,
-stored at 500 samples/s (4 samples per symbol). SpectrumSense's demo model was
-trained on rectangular pulses at 8 samples per symbol, so its answers on this
-file are an experiment, not a check against ground truth.
+stored at 500 samples/s (4 samples per symbol). SpectrumSense's demo model
+reads symbols every 8 samples, so resample the file by 2 first (a symbol rate
+of 125 on the Analyze page); it was trained on simulated signals only, so its
+answers on this file are an experiment, not a check against ground truth.
 
 No account, API key, or radio hardware is needed. The script uses only the
 standard library, NumPy, and two small modules of this repository, and runs on

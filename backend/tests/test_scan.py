@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+import re
 import tempfile
 import unittest
 
@@ -97,7 +98,7 @@ class ScanTests(unittest.TestCase):
 
 
 class ScanToolTests(unittest.TestCase):
-    def test_bundled_recording_prepared_is_answered_uncertain(self):
+    def test_bundled_recording_prepared_is_mostly_named_qpsk(self):
         example = BACKEND / "examples" / "intelsat37e_qpsk_excerpt.sigmf"
         with tempfile.TemporaryDirectory() as folder:
             code = scan_recording.main([str(example), "--model", "demo", "--symbol-rate", "125",
@@ -105,7 +106,14 @@ class ScanToolTests(unittest.TestCase):
             self.assertEqual(code, 0)
             report = (Path(folder) / "intelsat37e_qpsk_excerpt.scan.md").read_text()
             self.assertIn("Prepared first: Resampled by 2/1", report)
-            self.assertIn(f"| {UNCERTAIN} | 60 | 100% |", report)
+            # Measured: QPSK 32 of 60 windows, noise 4, uncertain 24.
+            counts = {
+                label: int(count)
+                for label, count in re.findall(r"^\| ([\w -]+) \| (\d+) \| \d+% \|$", report, re.M)
+            }
+            self.assertGreaterEqual(counts.get("QPSK", 0), 26)
+            self.assertEqual(counts.get("BPSK", 0), 0)
+            self.assertEqual(sum(counts.values()), 60)
 
     def test_unreadable_file_returns_an_error(self):
         with tempfile.TemporaryDirectory() as folder:

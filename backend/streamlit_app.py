@@ -864,15 +864,17 @@ with about_tab:
         ),
     )
     st.write(
-        f"The baseline was trained on {', '.join(CLASSES)} with {SAMPLES_PER_SYMBOL} "
-        "repeated samples per symbol. Separate recording sessions were held out "
-        "for testing. Features describe amplitude, phase moments, and correlations; "
-        "logistic regression assigns a class."
+        f"The baseline was trained on {', '.join(CLASSES)} at {SAMPLES_PER_SYMBOL} "
+        "samples per symbol, each capture through its own random channel: rectangular "
+        "or root-raised-cosine pulses, noise that fills all or part of the band, and a "
+        "carrier phase that may wander. Separate captures were held out for testing. "
+        "Features describe amplitude, phase moments, correlations, and the signal at its "
+        "symbol instants; logistic regression assigns a class."
     )
     st.write(
-        "That accuracy measures this simplified generator only. A practical receiver "
-        "would need realistic channels, pulse shaping, independent recordings, a "
-        "validated unknown-signal option, and fresh evaluation before making useful claims."
+        "That accuracy measures this generator only. A practical receiver would need "
+        "fading and interference, independent recordings, a validated unknown-signal "
+        "option, and fresh evaluation before making useful claims."
     )
 
     st.subheader('When the model answers "uncertain"')

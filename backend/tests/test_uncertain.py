@@ -306,7 +306,7 @@ class DemoModelTests(unittest.TestCase):
 
     def test_captures_and_measurements_are_consistent(self):
         demo = self.demo
-        self.assertEqual(demo.fit_captures + demo.calibration_captures + demo.test_captures, 300)
+        self.assertEqual(demo.fit_captures + demo.calibration_captures + demo.test_captures, 600)
         self.assertEqual(demo.test_windows, 4 * demo.test_captures)
         self.assertLess(demo.false_reject_rate, 0.1)
         self.assertGreater(demo.accepted_accuracy, 0.95)
@@ -376,33 +376,48 @@ class SnrBehaviourTests(unittest.TestCase):
         for snr in range(-2, 15, 2):
             with self.subTest(snr=snr):
                 self.assertGreaterEqual(self.share("tone", snr), 0.95)
-                if snr >= 4:
-                    self.assertGreater(self.share("16-QAM", snr), 0.5)
-        # 8PSK slips through as QPSK at 0 and 2 dB, and is flagged from 4 dB up.
-        # (With the earlier squared and fourth-power features, which averaged
-        # their spectral lines away, it was flagged only from about 12 dB.)
-        for snr in (0, 2):
-            with self.subTest(kind="8PSK", snr=snr):
-                self.assertLessEqual(self.share("8PSK", snr), 0.1)
-                self.assertGreaterEqual(self.share("8PSK", snr, "QPSK"), 0.9)
+                # 16-QAM is mostly called QPSK up to about 6 dB (see the test
+                # below it) and flagged from 8 dB up.
+                if snr >= 8:
+                    self.assertGreater(self.share("16-QAM", snr), 0.8)
+        # 8PSK slips through as QPSK at 0 dB, and is flagged from 4 dB up.
+        with self.subTest(kind="8PSK", snr=0):
+            self.assertLessEqual(self.share("8PSK", 0), 0.4)
+            self.assertGreaterEqual(self.share("8PSK", 0, "QPSK"), 0.6)
         for snr in range(4, 15, 2):
             with self.subTest(kind="8PSK", snr=snr):
                 self.assertGreaterEqual(self.share("8PSK", snr), 0.95)
 
-    def test_below_the_training_range_flags_say_nothing_about_signal_type(self):
-        for kind in ("BPSK", "QPSK", *PROBE_KINDS):
-            for snr in (-8, -6, -4):
-                with self.subTest(kind=kind, snr=snr):
-                    self.assertGreaterEqual(self.share(kind, snr), 0.8)
-            if kind != "tone":
-                with self.subTest(kind=kind, snr=-12):
-                    self.assertGreater(self.share(kind, -12, "noise"), 0.7)
+    def test_16_qam_at_low_snr_is_a_known_limit(self):
+        # The cost of training on many channels: at 2 and 4 dB most 16-QAM
+        # windows are called QPSK. (The model trained on rectangular pulses
+        # alone flagged most of them from 4 dB.) The README states this.
+        for snr in (2, 4):
+            with self.subTest(snr=snr):
+                self.assertLess(self.share("16-QAM", snr), 0.5)
+                self.assertGreater(self.share("16-QAM", snr, "QPSK"), 0.5)
+
+    def test_below_the_training_range_a_signal_is_missed_not_misnamed(self):
+        # Far below the range every signal but a tone is called noise: a
+        # miss, which is what a weak signal in noise looks like.
+        for kind in ("BPSK", "QPSK", "8PSK", "16-QAM"):
+            with self.subTest(kind=kind, snr=-12):
+                self.assertGreater(self.share(kind, -12, "noise"), 0.9)
+        # A tone keeps its spectral line and is flagged instead.
+        for snr in (-6, -4):
+            with self.subTest(kind="tone", snr=snr):
+                self.assertGreaterEqual(self.share("tone", snr), 0.95)
+        # On the way down, BPSK and QPSK are answered "uncertain" or called
+        # noise, never given the other's name.
+        for snr in (-8, -6, -4):
+            with self.subTest(snr=snr):
+                self.assertEqual(self.share("BPSK", snr, "QPSK") + self.share("QPSK", snr, "BPSK"), 0)
 
     def test_known_signals_above_the_training_range_are_often_flagged(self):
-        # QPSK at 20 dB always is; BPSK, whose features change less above
-        # 14 dB, about a third of the time. Neither is ever given the other's name.
-        self.assertGreaterEqual(self.share("QPSK", 20), 0.95)
-        self.assertTrue(0.2 <= self.share("BPSK", 20) <= 0.5, self.share("BPSK", 20))
+        # At 20 dB most BPSK and QPSK windows are flagged: their features keep
+        # changing above 14 dB. Neither is ever given the other's name.
+        self.assertGreaterEqual(self.share("BPSK", 20), 0.6)
+        self.assertGreaterEqual(self.share("QPSK", 20), 0.5)
         self.assertEqual(self.share("BPSK", 20, "QPSK") + self.share("QPSK", 20, "BPSK"), 0)
 
     def test_bpsk_at_the_bottom_of_the_range_in_the_explore_tab(self):
@@ -416,9 +431,9 @@ class SnrBehaviourTests(unittest.TestCase):
             )
             _, (decision,) = classify_features(self.model, extract_features(capture[0]))
             answers.append(decision.label)
-        uncertain = answers.count(UNCERTAIN) / len(answers)
-        self.assertGreaterEqual(uncertain, 0.9)  # "Nearly all".
-        self.assertLessEqual(answers.count("QPSK"), 2)  # "Almost never called QPSK".
+        # Most are named BPSK, the rest are "uncertain", and none is called QPSK.
+        self.assertGreaterEqual(answers.count("BPSK"), 60)
+        self.assertEqual(answers.count("BPSK") + answers.count(UNCERTAIN), len(answers))
 
 
 class ClassifyRecordingTests(unittest.TestCase):

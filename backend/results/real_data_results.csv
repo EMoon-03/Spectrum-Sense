@@ -1,0 +1,9 @@
+source,condition,part,ground_truth,windows,noise,BPSK,QPSK,uncertain,not_classifiable,confident,correct,correct_share,uncertain_share
+Intelsat 37e excerpt (bundled),as recorded (4 samples per symbol),all windows,,30,0,0,0,30,0,0,,,1.0000
+Intelsat 37e excerpt (bundled),as recorded (4 samples per symbol),inside a packet,QPSK,10,0,0,0,10,0,0,0,,1.0000
+Intelsat 37e excerpt (bundled),as recorded (4 samples per symbol),in a gap,noise,0,0,0,0,0,0,0,0,,
+Intelsat 37e excerpt (bundled),as recorded (4 samples per symbol),mixed,,20,0,0,0,20,0,0,,,1.0000
+Intelsat 37e excerpt (bundled),resampled by 2/1 to 8 samples per symbol,all windows,,60,4,0,32,24,0,36,,,0.4000
+Intelsat 37e excerpt (bundled),resampled by 2/1 to 8 samples per symbol,inside a packet,QPSK,28,0,0,28,0,0,28,28,1.0000,0.0000
+Intelsat 37e excerpt (bundled),resampled by 2/1 to 8 samples per symbol,in a gap,noise,1,1,0,0,0,0,1,1,1.0000,0.0000
+Intelsat 37e excerpt (bundled),resampled by 2/1 to 8 samples per symbol,mixed,,31,3,0,4,24,0,7,,,0.7742

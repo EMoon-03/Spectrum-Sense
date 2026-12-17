@@ -733,7 +733,7 @@ class RealRecordingTests(AppTestCase):
         for fragment in (
             AUTHOR, f"[doi:{DOI}]({DOI_URL})", f"[{LICENSE}]({LICENSE_URL})",
             "64-symbol BPSK syncword", "4 samples per symbol", "8 samples per symbol",
-            "stronger than the gaps", 'Why every window is "uncertain"',
+            "stronger than the gaps", 'As recorded, every window is "uncertain"',
         ):
             self.assertIn(fragment, CREDIT + ABOUT)
         self.assertEqual(
