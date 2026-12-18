@@ -268,6 +268,24 @@ class PreparationOut(BaseModel):
     )
 
 
+class TimingOut(BaseModel):
+    """The symbol timing measured in the recording as loaded, before any preparation."""
+
+    found: bool = Field(description="Whether the recording's power repeats at one clear rate")
+    samples_per_symbol: Optional[float] = Field(None, description="Measured samples per symbol")
+    symbol_rate: Optional[float] = Field(
+        None, description="Symbols per second, when the recording states its sample rate"
+    )
+    strength: Optional[float] = Field(
+        None, description="Height of the symbol-rate line over the spectrum around it"
+    )
+    matches_model: bool = Field(description="Already at the model's samples per symbol")
+    suggested: Optional[PrepareSettingsIn] = Field(
+        None, description="Preparation settings that would match the model's timing; null when none are needed or found"
+    )
+    summary: str
+
+
 class WindowDecision(BaseModel):
     number: int = Field(description="Window number, from 1")
     start_sample: int
@@ -334,6 +352,7 @@ class AnalyzeResponse(BaseModel):
     example: Optional[ExampleInfo] = None
     recording: RecordingOut
     preparation: PreparationOut
+    timing: TimingOut
     classes: list[str]
     windows: list[WindowDecision]
     counts: list[DecisionCount]

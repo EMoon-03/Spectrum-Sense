@@ -34,6 +34,7 @@ from spectrum_sense import (
     results_csv,
 )
 from summaries import spectrogram_summary, timeline_summary
+from symbol_rate import Timing, measure_timing
 
 from . import schemas
 from .model import MODEL_VERSION
@@ -93,6 +94,7 @@ def analyze(
         result=result,
         spectrogram=spectrogram,
         loudest=loudest,
+        timing=measure_timing(recording.samples, recording.sample_rate),
         expires_at=0.0,
     )
     return store.put(run)
@@ -148,6 +150,26 @@ def window_causes(samples: np.ndarray, starts) -> list[list[str]]:
     return found
 
 
+def timing_out(timing: Timing) -> schemas.TimingOut:
+    estimate, suggested = timing.estimate, timing.suggested
+    return schemas.TimingOut(
+        found=estimate is not None,
+        samples_per_symbol=None if estimate is None else round(estimate.samples_per_symbol, 4),
+        symbol_rate=timing.symbol_rate,
+        strength=None if estimate is None else round(estimate.strength, 2),
+        matches_model=timing.matches,
+        suggested=None
+        if suggested is None
+        else schemas.PrepareSettingsIn(
+            offset=suggested.offset,
+            bandwidth=suggested.bandwidth,
+            symbol_rate=suggested.symbol_rate,
+            factor=suggested.factor,
+        ),
+        summary=timing.summary,
+    )
+
+
 def to_response(demo: DemoModel, run: Run) -> schemas.AnalyzeResponse:
     result, prepared, spectrogram = run.result, run.prepared, run.spectrogram
     recording = prepared.recording
@@ -201,6 +223,7 @@ def to_response(demo: DemoModel, run: Run) -> schemas.AnalyzeResponse:
             summary=result_summary(prepared),
             truncated_to=run.truncated_to,
         ),
+        timing=timing_out(run.timing),
         classes=display_order(result.classes),
         windows=windows,
         counts=[schemas.DecisionCount(label=name, count=count) for name, count in decision_counts(result)],

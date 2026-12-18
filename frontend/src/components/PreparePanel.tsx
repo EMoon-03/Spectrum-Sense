@@ -66,6 +66,15 @@ export default function PreparePanel({
   const rate = result.recording.sample_rate;
   const unit = rate === null || rate === undefined ? "cycles per sample" : "Hz";
   const prepared = result.preparation.description !== "none";
+  // The symbol timing the API measured in the recording as loaded, and the
+  // resampling that would match it to the model's.
+  const timing = result.timing;
+  const suggested = timing.suggested ?? null;
+  const current = result.preparation.settings;
+  const suggestionApplied =
+    suggested !== null &&
+    current.symbol_rate === suggested.symbol_rate &&
+    current.factor === suggested.factor;
 
   return (
     <form
@@ -82,6 +91,27 @@ export default function PreparePanel({
           model&rsquo;s 8 samples per symbol. Steps run in that order, and the
           per-window results then describe the prepared recording.
         </p>
+      </div>
+
+      <div className="mx-5 mt-4 border-l-2 border-accent bg-paper px-4 py-3">
+        <p className="text-xs font-medium uppercase tracking-wide text-ink-faint">
+          Measured in this recording
+        </p>
+        <p className="mt-1 text-sm leading-relaxed text-ink">{timing.summary}</p>
+        {suggested !== null && (
+          <button
+            type="button"
+            disabled={busy || suggestionApplied}
+            onClick={() => {
+              const next = { ...draft, symbol_rate: suggested.symbol_rate, factor: suggested.factor };
+              setDraft(next);
+              onApply(next);
+            }}
+            className="mt-2 border border-accent px-3 py-1.5 text-sm text-accent transition-colors hover:bg-accent hover:text-white disabled:border-rule disabled:text-ink-faint disabled:hover:bg-transparent"
+          >
+            {suggestionApplied ? "Measured rate applied" : "Use the measured rate"}
+          </button>
+        )}
       </div>
 
       <div className="grid gap-4 px-5 py-4 sm:grid-cols-2">

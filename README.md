@@ -51,7 +51,7 @@ training and measures the change on a held-out stretch of it.
 It is a small, CPU-only learning exercise on synthetic data, not a validated
 RF receiver or an EW system.
 
-<p align="center"><b>3 classes in the app · 7 in the extended model · 1,024-sample windows · 495 tests · one real recording (CC BY 4.0)</b></p>
+<p align="center"><b>3 classes in the app · 7 in the extended model · 1,024-sample windows · 510 tests · one real recording (CC BY 4.0)</b></p>
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/EMoon-03/Spectrum-Sense)
 
@@ -127,9 +127,9 @@ trained with.
 
 <img src="docs/screenshots/analyze-spectrogram.png" alt="Spectrogram of the prepared recording: the signal's band in yellow, with the packets as brighter stripes">
 
-**Preparing a recording**: shift, filter, and resample to the model's 8 samples
-per symbol. The note says how much of the band is filled and whether the model
-trained on that.
+**Preparing a recording.** The app measures the recording's symbol rate, and
+one click resamples it to the model's 8 samples per symbol. The note says how
+much of the band is filled and whether the model trained on that.
 
 <img src="docs/screenshots/analyze-prepare.png" alt="The preparation panel with a symbol rate of 125, the resampling step it ran, and a note that half of the band is filled, which is within what the model learned">
 
@@ -484,7 +484,10 @@ are named QPSK, and the one window that lies wholly in a gap is named noise
 that are mostly packet are called QPSK, and 3 that are mostly gap are called
 noise. As recorded, at 4 samples per symbol, all 30 windows are declined: the
 preparation step is what matches the recording to the model's timing, and the
-`band_note` says what that step did to the band.
+`band_note` says what that step did to the band. The 125 need not be known in
+advance: every analysis returns a `timing` field with the symbol rate measured
+in the recording and the settings that would match it, here
+`{"symbol_rate": 125.0}` ([how](#prepare-a-recording)).
 
 **Every result carries the model fingerprint.** The model is retrained from a
 fixed seed at every process start, so an edit to the features or the training
@@ -578,7 +581,8 @@ windows and its floor reads high, which the report says.
 recorded (root-raised-cosine QPSK at 4 samples per symbol), both models answer
 every window "uncertain". Resampled to the models' 8 samples per symbol, the
 app's model follows the packets
-(`python tools/scan_recording.py examples/intelsat37e_qpsk_excerpt.sigmf --model demo --symbol-rate 125`):
+(`python tools/scan_recording.py examples/intelsat37e_qpsk_excerpt.sigmf --model demo --symbol-rate auto`,
+which measures the rate, 125 symbols per second, before it resamples):
 
 ```
 60 windows, 67% occupied, 28 segments
@@ -641,6 +645,7 @@ backend/
 ├── causes.py                possible causes of an "uncertain" answer
 ├── signal_config.py         shared settings: classes, feature names, ranges, limits
 ├── prepare.py               shift, filter, resample; loudest windows
+├── symbol_rate.py           measure a recording's symbol rate and suggest the resampling
 ├── iq_formats.py            CSV, raw SDR, NumPy, WAV, SigMF readers
 ├── spectrogram.py           whole-recording spectrogram
 ├── summaries.py             the text under every chart
@@ -649,7 +654,7 @@ backend/
 ├── streamlit_app.py         the Streamlit lab
 ├── tools/                   fetch and evaluate real recordings; compare training variants and classifiers; measure detection curves; dump the OpenAPI document
 ├── examples/                the bundled recording and its attribution
-└── tests/                   495 tests
+└── tests/                   510 tests
 frontend/
 └── src/
     ├── app/                 /, /explore, /analyze, /model, /about
@@ -722,7 +727,7 @@ for a forgotten run. The full document is at `/docs`.
 
 ## Testing
 
-**495 tests**, all offline, run on Python 3.10 and 3.12 by GitHub Actions
+**510 tests**, all offline, run on Python 3.10 and 3.12 by GitHub Actions
 alongside the frontend's lint and type-checked build and the check that the
 committed API types match the backend.
 
@@ -749,6 +754,11 @@ committed API types match the backend.
   the measured curves: the limit declines about the share it was set to, a
   tone and 8PSK separate from known signals, a looser limit flags more 16-QAM,
   and a signal far below the training range is called noise, not misnamed.
+- `test_symbol_rate.py` checks the symbol-rate measurement: 125 symbols per
+  second for the bundled recording, the right rate or no answer (never a wrong
+  one) for simulated recordings at eleven timings, the symbol rate chosen over
+  its taller harmonics, no rate for noise or a tone, and that the page's one
+  click turns the bundled recording from all "uncertain" into named packets.
 - `test_real_example.py` holds the real-recording result: after resampling,
   at least 26 of the 28 windows inside a packet's QPSK are named QPSK (28 were
   measured) and none is given another class's name.
@@ -954,6 +964,36 @@ steps from `backend/prepare.py` run in this order before any analysis:
    closest to the factor with both terms at most 100: 125 symbols per second at
    500 samples per second gives exactly 2/1, and RDS at 2,375 symbols per
    second from 250,000 samples per second gives 6/79, 0.07% off.
+
+**The symbol rate is measured for you.** A digital signal's power dips between
+symbols, once per symbol, so the squared magnitude of its samples has a
+spectral line at the symbol rate; noise, a tone, and analog signals have none.
+`backend/symbol_rate.py` looks for that line in the recording as loaded, and
+the panel says what it found: for the bundled recording, "The recording's
+power repeats about 125 times per second, the mark of a symbol rate: 4.00
+samples per symbol, where the model reads a symbol every 8." **Use the
+measured rate** fills in the symbol rate and prepares the recording; the API
+returns the same measurement as `timing`, and `tools/scan_recording.py` takes
+`--symbol-rate auto`.
+
+- Three versions of the recording are squared, because no one of them shows
+  the line for every pulse shape: the samples as they are, which is enough for
+  pulses the transmitter shaped, and the samples through two low-pass filters
+  around the signal's band. A rectangular pulse's power is flat until a filter
+  rounds its transitions.
+- Sharp dips also put lines at two, three, and four times the symbol rate, and
+  a recording that was resampled upward has one at its old sample rate. The
+  answer is the lowest frequency with a clear line of its own whose multiple is
+  the tallest line.
+- It answers only when the line stands at least 8 times above the spectrum
+  around it; the tallest of 100,000 bins of noise reaches about 5. In the
+  tests, 129 of 132 simulated BPSK and QPSK recordings through random channels,
+  at 2.5 to 32 samples per symbol, get the right rate within 1% and the other 3
+  get no answer; none gets a wrong one. None of 120 recordings of noise,
+  part-band noise, or a tone gets a rate.
+- It reads the first 131,072 samples and assumes one signal. A recording
+  shorter than about 4,000 samples, or weaker than the training range, often
+  gets no answer, and the symbol rate can still be typed in.
 
 Frequencies are in hertz when the file states its sample rate and in cycles
 per sample otherwise. The prepared recording must hold at least one
@@ -1199,8 +1239,9 @@ downloads timed out when we tried).
 - No frontend tests beyond lint and the type-checked build; the Streamlit lab
   keeps its `AppTest` coverage for that reason
 - The app's model is a synthetic baseline: three classes, one symbol timing
-  (8 samples per symbol, so a recording has to be resampled by hand; a
-  symbol-rate estimate would remove that step), and no fading or multipath.
+  (8 samples per symbol; the app measures a recording's symbol rate and
+  resamples it on request, but a recording that holds several signals at
+  different rates gets one answer), and no fading or multipath.
 - A blind real-data test. The training ranges were chosen after measuring the
   bundled recording; the whole Intelsat file and MIGOU-MOD's over-the-air BPSK
   (`tools/evaluate_real.py --fetch`) are the next measurements, and MIGOU-MOD
