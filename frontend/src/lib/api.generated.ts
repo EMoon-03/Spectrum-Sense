@@ -297,6 +297,7 @@ export interface components {
             example?: components["schemas"]["ExampleInfo"] | null;
             recording: components["schemas"]["RecordingOut"];
             preparation: components["schemas"]["PreparationOut"];
+            timing: components["schemas"]["TimingOut"];
             /** Classes */
             classes: string[];
             /** Windows */
@@ -798,6 +799,41 @@ export interface components {
             frequencies: number[];
             /** Levels Db */
             levels_db: number[];
+        };
+        /**
+         * TimingOut
+         * @description The symbol timing measured in the recording as loaded, before any preparation.
+         */
+        TimingOut: {
+            /**
+             * Found
+             * @description Whether the recording's power repeats at one clear rate
+             */
+            found: boolean;
+            /**
+             * Samples Per Symbol
+             * @description Measured samples per symbol
+             */
+            samples_per_symbol?: number | null;
+            /**
+             * Symbol Rate
+             * @description Symbols per second, when the recording states its sample rate
+             */
+            symbol_rate?: number | null;
+            /**
+             * Strength
+             * @description Height of the symbol-rate line over the spectrum around it
+             */
+            strength?: number | null;
+            /**
+             * Matches Model
+             * @description Already at the model's samples per symbol
+             */
+            matches_model: boolean;
+            /** @description Preparation settings that would match the model's timing; null when none are needed or found */
+            suggested?: components["schemas"]["PrepareSettingsIn"] | null;
+            /** Summary */
+            summary: string;
         };
         /** TrainingRangeCheck */
         TrainingRangeCheck: {
