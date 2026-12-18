@@ -19,11 +19,13 @@ Examples:
   python tools/scan_recording.py examples/intelsat37e_qpsk_excerpt.sigmf
   python tools/scan_recording.py capture.sigmf-meta capture.sigmf-data --model extended
   python tools/scan_recording.py capture.cf32 --sample-rate 2e6 --hop 512 --output-dir scans
+  python tools/scan_recording.py examples/intelsat37e_qpsk_excerpt.sigmf --model demo --symbol-rate auto
 """
 
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 import sys
 
@@ -35,6 +37,14 @@ from iq_formats import load_uploads  # noqa: E402
 from prepare import PrepareSettings, prepare_recording  # noqa: E402
 import scan  # noqa: E402
 from spectrum_sense import extract_features  # noqa: E402
+from symbol_rate import measure_timing  # noqa: E402
+
+AUTO = "auto"
+
+
+def _symbol_rate(text: str):
+    """--symbol-rate: a number of symbols per second, or 'auto'."""
+    return AUTO if text.strip().lower() == AUTO else float(text)
 
 
 def load_model(kind: str):
@@ -52,8 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", choices=("demo", "extended"), default="extended")
     parser.add_argument("--hop", type=int, default=None, help="samples between window starts (default 1024, no overlap)")
     parser.add_argument("--sample-rate", type=float, default=None, help="samples per second, if the file does not say")
-    parser.add_argument("--symbol-rate", type=float, default=0.0,
-                        help="symbols per second; resample to the model's 8 samples per symbol first (needs a sample rate)")
+    parser.add_argument("--symbol-rate", type=_symbol_rate, default=0.0,
+                        help="symbols per second, or 'auto' to measure it; resample to the model's 8 samples "
+                             "per symbol first (a number needs a sample rate)")
     parser.add_argument("--offset", type=float, default=0.0, help="move this frequency to 0 first (Hz, or cycles per sample)")
     parser.add_argument("--bandwidth", type=float, default=0.0, help="keep only this band around 0 first")
     parser.add_argument("--output-dir", type=Path, default=Path("scans"))
@@ -70,13 +81,17 @@ def main(argv: list[str] | None = None) -> int:
         recording = type(recording)(recording.samples, args.sample_rate, recording.center_frequency,
                                     recording.source_format)
     steps = ""
-    if args.symbol_rate or args.offset or args.bandwidth:
+    settings = PrepareSettings(offset=args.offset, bandwidth=args.bandwidth)
+    if args.symbol_rate == AUTO:
+        timing = measure_timing(recording.samples, recording.sample_rate)
+        print(timing.summary)
+        if timing.suggested is not None:
+            settings = replace(settings, symbol_rate=timing.suggested.symbol_rate, factor=timing.suggested.factor)
+    elif args.symbol_rate:
+        settings = replace(settings, symbol_rate=args.symbol_rate)
+    if settings != PrepareSettings():
         try:
-            prepared = prepare_recording(
-                recording,
-                PrepareSettings(offset=args.offset, bandwidth=args.bandwidth, symbol_rate=args.symbol_rate),
-                limit_samples=False,
-            )
+            prepared = prepare_recording(recording, settings, limit_samples=False)
         except ValueError as exc:
             print(f"Could not prepare the recording: {exc}", file=sys.stderr)
             return 2

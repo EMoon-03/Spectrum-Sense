@@ -23,6 +23,7 @@ from iq_formats import Recording
 from prepare import Prepared, PrepareSettings
 from spectrogram import Spectrogram
 from spectrum_sense import FileClassification
+from symbol_rate import Timing
 
 from . import config
 
@@ -39,6 +40,7 @@ class Run:
     result: FileClassification
     spectrogram: Spectrogram
     loudest: list[tuple[int, float]]
+    timing: Timing  # measured on the recording as loaded
     expires_at: float
 
 
