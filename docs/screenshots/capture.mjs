@@ -51,8 +51,8 @@ await clip("explore-plots", (await card("I (solid) and Q")).top, (await card("FF
 await page.goto(SITE + "/analyze", { waitUntil: "networkidle" });
 await page.getByRole("button", { name: /bundled satellite recording/ }).click();
 await page.waitForSelector("#prepare-symbol-rate", { timeout: 30000 });
-await page.locator("#prepare-symbol-rate").fill("125");
-await page.getByRole("button", { name: "Apply" }).click();
+// The app measures the symbol rate; one click resamples to the model's timing.
+await page.getByRole("button", { name: "Use the measured rate" }).click();
 await page.waitForFunction(() => /8 samples per symbol \(the model expects 8\)/.test(document.body.innerText), null, { timeout: 30000 });
 report.timeline = await page.evaluate(() => document.body.innerText.match(/The timeline shows[^\n]+/)?.[0]);
 await clip("analyze-timeline", (await box("Every window")).top, (await card("Windows per decision")).bottom);
