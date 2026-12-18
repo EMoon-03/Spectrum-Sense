@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/EMoon-03/spectrum_sense/actions/workflows/tests.yml"><img src="https://github.com/EMoon-03/spectrum_sense/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <a href="https://github.com/EMoon-03/Spectrum-Sense/actions/workflows/tests.yml"><img src="https://github.com/EMoon-03/Spectrum-Sense/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
   <img src="https://img.shields.io/badge/python-3.10%20%7C%203.12-3776AB?logo=python&logoColor=white" alt="Python 3.10 and 3.12">
   <img src="https://img.shields.io/badge/API-FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/web-Next.js-000000?logo=nextdotjs&logoColor=white" alt="Next.js">
@@ -51,9 +51,9 @@ training and measures the change on a held-out stretch of it.
 It is a small, CPU-only learning exercise on synthetic data, not a validated
 RF receiver or an EW system.
 
-<p align="center"><b>3 classes in the app · 7 in the extended model · 1,024-sample windows · 485 tests · one real recording (CC BY 4.0)</b></p>
+<p align="center"><b>3 classes in the app · 7 in the extended model · 1,024-sample windows · 495 tests · one real recording (CC BY 4.0)</b></p>
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/EMoon-03/spectrum_sense)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/EMoon-03/Spectrum-Sense)
 
 ---
 
@@ -198,6 +198,38 @@ is the weak point: with textbook pulses it is flagged in half of the windows
 at 6 dB and nearly all from 8 dB, and below that most windows are called QPSK,
 as most 8PSK windows are at 0 dB. The Model page and
 `backend/tests/test_uncertain.py` report those rates rather than hiding them.
+
+**The limit is an operating point.** Every flag rate above is one point on a
+curve: lower the limit and more unknown signals are flagged, but more known
+signals are declined too. `python tools/detection_curves.py` measures the
+whole curve over five seeds, with every capture through its own random channel
+([results/detection_curves.md](backend/results/detection_curves.md)).
+
+<p align="center">
+  <img src="backend/results/detection_curves.png" alt="Three charts: the share of 16-QAM windows flagged against the share of known windows declined, at four SNRs, with the app's limit marked; the share of 8PSK, 16-QAM, and tone windows flagged by SNR; and the share of QPSK windows named, answered uncertain, or called noise from -12 to 14 dB">
+</p>
+
+- **The limit does what it was set to.** It is set to decline 2.5% of
+  calibration windows and declines 2.3% of held-out known windows on average.
+  By seed that is 0.7% to 4.2%: the limit rests on about 450 calibration
+  windows, so its 97.5th percentile is a noisy estimate. A larger calibration
+  set would steady it.
+- **16-QAM's weakness is partly the choice of limit.** Its distances do
+  separate from known signals: a 16-QAM window at 8 dB lies farther out than a
+  known window 97% of the time. A limit that declines exactly 2.5% of known
+  windows flags 69% of them (the app's own limits, which vary by seed, flag
+  57%); one that declined 5% would flag 83%, and one that declined 10% would
+  flag 96%. The app keeps the stricter limit because a classifier that
+  declines one known signal in ten is not much use, and says so here instead
+  of quoting only the rate that looks best.
+- **8PSK and a tone need no trade.** A tone separates completely at every SNR
+  measured, and 8PSK 99.3% of the time at 4 dB.
+- **A weak signal is missed, not misnamed.** Below the training range a signal
+  is first declined, then called noise. Half of BPSK windows are still told
+  from noise at about -6.7 dB and half of QPSK windows at about -3.9 dB; half
+  are named at about -2.6 and -2.8 dB. Of 12,000 BPSK and QPSK windows from
+  -12 to 14 dB, one was given the other's name, and none of 1,000 held-out
+  noise windows was named as a signal.
 
 ## Why this answer
 
@@ -615,9 +647,9 @@ backend/
 ├── explore_url.py           shareable-link parsing with snapping and notes
 ├── real_example.py          the bundled recording's credit and description
 ├── streamlit_app.py         the Streamlit lab
-├── tools/                   fetch and evaluate real recordings; compare training variants and classifiers; dump the OpenAPI document
+├── tools/                   fetch and evaluate real recordings; compare training variants and classifiers; measure detection curves; dump the OpenAPI document
 ├── examples/                the bundled recording and its attribution
-└── tests/                   485 tests
+└── tests/                   495 tests
 frontend/
 └── src/
     ├── app/                 /, /explore, /analyze, /model, /about
@@ -690,7 +722,7 @@ for a forgotten run. The full document is at `/docs`.
 
 ## Testing
 
-**485 tests**, all offline, run on Python 3.10 and 3.12 by GitHub Actions
+**495 tests**, all offline, run on Python 3.10 and 3.12 by GitHub Actions
 alongside the frontend's lint and type-checked build and the check that the
 committed API types match the backend.
 
@@ -713,6 +745,10 @@ committed API types match the backend.
   `test_compare_training.py` repeats the comparison behind the choice of
   model: textbook training declines the real windows, random channels alone
   name the probes too, and one fit per training condition flags no more.
+- `test_detection_curves.py` checks the curve arithmetic on known cases and
+  the measured curves: the limit declines about the share it was set to, a
+  tone and 8PSK separate from known signals, a looser limit flags more 16-QAM,
+  and a signal far below the training range is called noise, not misnamed.
 - `test_real_example.py` holds the real-recording result: after resampling,
   at least 26 of the 28 windows inside a packet's QPSK are named QPSK (28 were
   measured) and none is given another class's name.
